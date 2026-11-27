@@ -1,0 +1,20 @@
+# Every push to main is mirrored to the Hugging Face Space, which rebuilds the app automatically.
+# Set up once: in GitHub repo Settings -> Secrets -> Actions, add HF_TOKEN (a Hugging Face write token),
+# and set HF_SPACE below to your-username/space-name.
+name: Sync to Hugging Face Space
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+env:
+  HF_SPACE: YOUR-HF-USERNAME/shirt-to-hanger
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, lfs: true }
+      - name: Push to Space
+        env: { HF_TOKEN: "${{ secrets.HF_TOKEN }}" }
+        run: |
+          git push --force https://user:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE HEAD:main

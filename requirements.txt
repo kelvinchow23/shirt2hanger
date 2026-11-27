@@ -1,0 +1,9 @@
+gradio>=4.0
+requests
+numpy
+pillow
+shapely
+trimesh
+manifold3d
+networkx
+scipy
