@@ -24,6 +24,11 @@ git push -u origin main
 3. From then on, every push to GitHub updates the Space. The first build takes a few minutes. The app link is
    `https://huggingface.co/spaces/your-hf-username/shirt-to-hanger`, and it works on a phone.
 
+## Before the first push to the Space
+- Hugging Face rejects binary files that are not stored with Git LFS. Run `git lfs track "*.stl"` and commit
+  `.gitattributes` before the first push. (Not yet tested on a real Space.)
+- Add a per-visitor rate limit to the app first, so one visitor cannot use the whole day's free quota.
+
 ## Notes
 - Free Spaces go to sleep when unused. The first visit after a while takes about 30 s to wake up.
 - If you set the Gemini key on a public Space, everyone's scans use your free quota. Watch it, or leave it out and let people pick the pattern type.

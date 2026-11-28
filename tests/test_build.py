@@ -1,0 +1,162 @@
+"""The pattern paths work end to end without the AI: SVG tiles parse and get checked, drawings get traced, both kinds
+lay out on the real hanger parts, pass the build checks, and look the same front and back where the hanger has both
+faces. The AI and the image model are faked with fixed answers.    python -m pytest"""
+import io, os, sys, json, zipfile
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
+from PIL import Image, ImageDraw
+from shapely.ops import unary_union
+import core, patterns, tile as tilemod, vision, draw, pipeline
+
+PLAID = {'kind': 'continuous', 'base_colour': '#5a2a4a', 'colours': ['#e07020', '#d0a020', '#a0c0e0'], 'tile_mm': [30, 30],
+         'colour_names': ['plum', 'orange', 'gold', 'pale blue'], 'summary': 'test plaid',
+         'svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30">'
+                '<rect x="0" y="9" width="30" height="5" fill="#e07020"/><rect x="0" y="15" width="30" height="2" fill="#a0c0e0"/>'
+                '<rect x="9" y="0" width="5" height="30" fill="#e07020"/><rect x="15" y="0" width="2" height="30" fill="#a0c0e0"/>'
+                '<path d="M0 25 H30 V27 H0 Z" fill="#d0a020"/></svg>'}
+CAT_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 20"><g transform="translate(12 10)">'
+           '<circle r="6" fill="#f0e0c0"/><polygon points="-6,-2 -5,-9 -1,-5" fill="#f0e0c0"/><polygon points="6,-2 5,-9 1,-5" fill="#f0e0c0"/>'
+           '<circle cx="-2.4" cy="-1" r="1.1" fill="#203040"/><circle cx="2.4" cy="-1" r="1.1" fill="#203040"/>'
+           '<ellipse cx="0" cy="2.5" rx="1.6" ry="1.2" fill="#e08030"/></g></svg>')
+CAT_PAL = ['#203040', '#f0e0c0', '#e08030']
+MOTIF = {'kind': 'motif', 'base_colour': '#8fb3c8', 'colours': ['#f4efe6', '#26303a'], 'colour_names': ['pale blue', 'cream', 'charcoal'],
+         'summary': 'test motif', 'motif_subject': 'a striped blob', 'motif_size_mm': 24, 'motif_gap_mm': 5}
+
+
+def fake_drawing():
+    """what the image model might return: a cream blob with thick charcoal stripes, a hairline and a speck"""
+    im = Image.new('RGB', (600, 600), '#c9e4f0'); d = ImageDraw.Draw(im)
+    d.ellipse([100, 150, 500, 450], fill='#fbf6e4')
+    for x in (180, 280, 380): d.rectangle([x, 160, x + 40, 440], fill='#1e1e1e')
+    d.line([120, 300, 480, 300], fill='#1e1e1e', width=2)                 # too thin to print at 24 mm
+    d.rectangle([20, 20, 24, 24], fill='#1e1e1e')                          # a speck
+    return im
+
+
+@pytest.fixture(scope='module')
+def geo():
+    return pipeline.geometry()
+
+
+def seen(lay, side):
+    """all inlay colour on one face, open pose, as seen by someone looking at that face"""
+    gs = [core.to_open(p, g) for p in core.PARTS for g in lay[p][side].values()]
+    u = unary_union(gs) if gs else unary_union([])
+    return u if side == 'top' else core.mirror(u)
+
+
+def test_svg_holes_and_painter_order():
+    t = tilemod.parse(CAT_SVG, (24, 20), CAT_PAL)
+    assert set(t) == {'#f0e0c0', '#e08030'}                                 # base-coloured eyes are not a layer
+    assert t['#f0e0c0'].interiors or hasattr(t['#f0e0c0'], 'geoms'), 'base-coloured eyes should cut holes'
+
+
+def test_seam_check():
+    bad = dict(PLAID, svg='<svg viewBox="0 0 30 30"><rect x="0" y="9" width="20" height="5" fill="#e07020"/></svg>')
+    assert any('seamless' in p for p in vision.interpret_svg(bad, 4)[4])
+    pane = dict(PLAID, svg='<svg viewBox="0 0 18 18"><rect x="0" y="0" width="2" height="18" fill="#e07020"/>'
+                           '<rect x="0" y="0" width="18" height="2" fill="#e07020"/></svg>', tile_mm=[18, 18])
+    assert not vision.interpret_svg(pane, 4)[4], 'lines along the tile edge are seamless'
+
+
+def test_trace_drawing():
+    t, w, h, info, pal = tilemod.from_raster(fake_drawing(), ['#8fb3c8', '#f4efe6', '#26303a'], 24, 5)
+    assert set(t) == {'#f4efe6', '#26303a'}
+    stripes = t['#26303a']; n = len(stripes.geoms) if hasattr(stripes, 'geoms') else 1
+    assert n == 3, 'three thick stripes survive, the hairline and the speck do not (got %d pieces)' % n
+    assert abs(max(info['motif_mm']) - 24) < 0.5
+    assert not tilemod.check(t, w, h, 'motif')[0]
+
+
+@pytest.mark.parametrize('kind', ['continuous', 'motif'])
+def test_tile_builds(kind, geo, tmp_path):
+    B, F = geo
+    if kind == 'continuous':
+        pal, t, w, h, probs, info = vision.interpret_svg(PLAID, 4)
+    else:
+        pal, t, (w, h) = CAT_PAL, tilemod.parse(CAT_SVG, (24, 20), CAT_PAL), (24, 20)
+    lay, notes = patterns.layout(t, w, h, kind, F)
+    rep = core.build('shirt', lay, ['base'] + pal[1:], B, str(tmp_path))
+    assert rep['checks']['ok'], rep['checks']
+    with zipfile.ZipFile(tmp_path / 'hanger-good-v2_shirt.3mf') as z:
+        assert {'3D/3dmodel.model', 'Metadata/model_settings.config'} <= set(z.namelist())
+    front, back = seen(lay, 'top'), seen(lay, 'bot')
+    assert front.area > 0.08*F.front.area, 'pattern covers too little of the front'
+    diff = front.symmetric_difference(back).intersection(F.both.buffer(-1.0))
+    assert diff.area < 0.02*front.area, 'front and back differ by %.0f mm2' % diff.area
+    if kind == 'continuous':                                # no blank hook or joints
+        for p in core.PARTS: assert lay[p]['top'] and lay[p]['bot'], '%s has a blank face' % p
+    else:
+        assert notes['motifs_placed'] >= 10
+
+
+def _photo():
+    buf = io.BytesIO(); Image.new('RGB', (64, 64), '#5a2a4a').save(buf, 'JPEG'); return buf.getvalue()
+
+
+def test_pipeline_retries_a_bad_tile(monkeypatch, tmp_path):
+    answers = iter([json.dumps(dict(PLAID, svg='<svg viewBox="0 0 30 30"><rect x="0" y="9" width="20" height="5" fill="#e07020"/></svg>')),
+                    json.dumps(PLAID)])
+    monkeypatch.setattr(vision, '_post', lambda contents: next(answers))
+    monkeypatch.setattr(pipeline, 'OUT', str(tmp_path))
+    res = pipeline.make(_photo(), name='fake')
+    assert res['ok'], res['message']
+    a = res['spec']['attempts']
+    assert len(a) == 2 and a[0]['problems'] and not a[1]['problems']
+    assert os.path.exists(res['file']) and os.path.exists(res['preview']) and os.path.exists(res['tile'])
+
+
+def test_pipeline_motif(monkeypatch, tmp_path):
+    monkeypatch.setattr(vision, '_post', lambda contents: json.dumps(MOTIF))
+    monkeypatch.setattr(draw, 'motif', lambda subject, names, bg, seed=7, size=768: (fake_drawing(), 'prompt', 0.1))
+    monkeypatch.setattr(pipeline, 'OUT', str(tmp_path))
+    res = pipeline.make(_photo(), name='fake_motif')
+    assert res['ok'], res['message']
+    assert os.path.exists(res['drawing']) and res['spec']['layout']['motifs_placed'] >= 4
+
+
+# ---------- the drawing-coach loop, with a faked model ----------
+
+ROUGH = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#f4efe6" '
+         'stroke="#223246" stroke-width="0.4"/><path d="M 6 6 L 14 14" stroke="#223246" stroke-width="0.5"/></svg>')
+FIXED = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#f4efe6" '
+         'stroke="#223246" stroke-width="1.2"/><path d="M 6 6 L 14 14" stroke="#223246" stroke-width="1.6" stroke-linecap="round"/>'
+         '<circle cx="7" cy="12" r="1.2" fill="#223246"/></svg>')
+
+
+class FakeCoach:
+    name = 'fake coach'
+    def __init__(self): self.calls = []
+    def chat(self, turns):
+        self.calls.append(turns)
+        n = len(self.calls)
+        return json.dumps({'critique': 'round %d' % n, 'svg': ROUGH if n == 1 else FIXED, 'done': n >= 2})
+
+
+def test_coach_loop_redraws_until_printable(geo):
+    import coach
+    B, F = geo
+    fake = FakeCoach()
+    res = coach.run(Image.new('RGB', (64, 64), '#9eb4c5'), ['#9eb4c5', '#f4efe6', '#223246'], ['blue', 'cream', 'navy'],
+                    'a test badge', F, fake, rounds=3)
+    assert len(fake.calls) == 2, 'stops once the model is done and the drawing prints'
+    assert res['history'][0]['thin'] > 0.05 and res['thin'] < 0.05, 'round 1 too thin, round 2 fixed'
+    second = fake.calls[1]
+    assert any(not isinstance(p, str) for t in second[1:] for p in t['parts']), 'round 2 sees a picture of round 1'
+    lay, notes = patterns.layout(res['tile'], res['w'], res['h'], 'motif', F, single=True)
+    assert notes['motifs_placed'] >= 4 and core.build('t', lay, ['base', '#f4efe6', '#223246'], B, os.path.join(os.path.dirname(__file__), '..', 'out', '_t'))['checks']['ok']
+
+
+def test_pipeline_coach_keeps_keys_out_of_files(monkeypatch, tmp_path):
+    import coach
+    fake = FakeCoach()
+    monkeypatch.setattr(vision, '_post', lambda contents: json.dumps(MOTIF))
+    monkeypatch.setattr(coach, 'provider', lambda kind=None, key=None, model=None: fake)
+    monkeypatch.setattr(pipeline, 'OUT', str(tmp_path))
+    res = pipeline.make(_photo(), name='coach', coach_cfg={'provider': 'claude', 'key': 'sk-test-SECRET', 'rounds': 3})
+    assert res['ok'], res['message']
+    assert 'coached' in res['spec']['tile_checks']['route']
+    assert os.path.exists(os.path.join(res['outdir'], 'round_1.png')) and os.path.exists(os.path.join(res['outdir'], 'round_2.png'))
+    for f in os.listdir(res['outdir']):
+        p = os.path.join(res['outdir'], f)
+        if f.endswith(('.json', '.svg')): assert 'SECRET' not in open(p, encoding='utf-8').read(), f

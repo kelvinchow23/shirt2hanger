@@ -1,5 +1,6 @@
-"""Rebuilt pipeline after a container reset: raw base parts recovered from the saved windowpane files
-(pocketed base + its own inlays = the untouched part), canvases taken straight from the meshes."""
+"""Hanger geometry and the build: the five plain hanger-good-v2 parts (bases/), their printable faces,
+the open <-> print pose maps, inlay pockets (0.8 mm, both faces) and the 3MF with filament slots.
+bases/ were recovered from saved exports (pocketed base + its own inlays = the untouched part)."""
 import math, zipfile, numpy as np, trimesh, manifold3d as mf
 from shapely.geometry import Polygon, Point, MultiPolygon
 from shapely.ops import unary_union
@@ -18,12 +19,16 @@ def raw_bases():
     return {p: trimesh.load(f'{KIT}/bases/{p}.stl') for p in PARTS}
 def section(m, z):
     s = m.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
-    pl, _ = s.to_planar(to_2D=np.eye(4))
+    pl, _ = s.to_2D(to_2D=np.eye(4))
     return unary_union([Polygon(p.exterior, p.interiors).buffer(0) for p in pl.polygons_full])
-def canvases(B, edge=0.8):
-    top = {p: section(B[p], THK - 0.05).buffer(-edge, join_style=1) for p in PARTS}
-    bot = {p: section(B[p], 0.05).buffer(-edge, join_style=1) for p in PARTS}
-    return top, bot
+def canvases_tight(B, edge=0.8, hole=0.4):
+    """printable faces per part, print pose: 0.8 mm in from outer edges (edge break), only 0.4 mm from hinge
+    bores and pin gaps. (The old canvases() used 0.8 everywhere and left blank rings at the joints.)"""
+    def one(sec):
+        polys = sec.geoms if hasattr(sec, 'geoms') else [sec]
+        outer = unary_union([Polygon(q.exterior) for q in polys]).buffer(-edge, join_style=1)
+        return sec.buffer(-hole, join_style=1).intersection(outer)
+    return {p: one(section(B[p], THK - 0.05)) for p in PARTS}, {p: one(section(B[p], 0.05)) for p in PARTS}
 def mirror(g): return scale(g, -1, 1, origin=(0, 0))
 def to_print(part, g):
     """open-pose 2D geometry -> print pose of that part (left-side rule, right side mirrored)"""
@@ -34,8 +39,9 @@ def to_print(part, g):
     g = rotate(g, -FMP, origin=P)
     return mirror(g) if right else g
 def clean(g, w=0.4, amin=0.6):
-    g = g.buffer(-w, cap_style=2, join_style=2).buffer(w, cap_style=2, join_style=2)
-    return unary_union([q for q in (g.geoms if hasattr(g, 'geoms') else [g]) if q.area > amin])
+    """drop features narrower than 2w and pieces smaller than amin; never grows the shape (mitred corners can)"""
+    o = g.buffer(-w, cap_style=2, join_style=2).buffer(w, cap_style=2, join_style=2).intersection(g)
+    return unary_union([q for q in (o.geoms if hasattr(o, 'geoms') else [o]) if q.geom_type == 'Polygon' and q.area > amin])
 def polys(g):
     if g.is_empty: return []
     return [q for q in (g.geoms if hasattr(g, 'geoms') else [g]) if q.geom_type == 'Polygon' and q.area > 0.05]
@@ -64,28 +70,39 @@ def write_3mf(path, name, parts):
     rels = '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml', ct); z.writestr('_rels/.rels', rels); z.writestr('3D/3dmodel.model', model); z.writestr('Metadata/model_settings.config', conf)
+THIN_R = 0.45                     # features narrower than 2 * THIN_R count as too thin to print
+LIMITS = {'outside_mm3': 1.0, 'overlap_mm3': 1.0, 'thin_mm2': 2.0}
+def opening(g, r): return g.buffer(-r, cap_style=2, join_style=2).buffer(r, cap_style=2, join_style=2)
 def build(design, layers, colours, B, outdir):
-    """layers[part][side][colour] = 2D geometry in PRINT pose. Pockets the base, writes STLs + one 3MF."""
-    import os; os.makedirs(outdir, exist_ok=True)
-    parts3 = []; rep = {}
+    """layers[part][side][colour] = 2D geometry in PRINT pose. Pockets the base, writes STLs + one 3MF.
+    Returns {'parts': volumes per part and colour, 'checks': {...}}. checks['ok'] is False when colour
+    sits outside the part, colour and base overlap, or inlays have features too thin to print."""
+    os.makedirs(outdir, exist_ok=True)
+    parts3 = []; rep = {}; chk = {'outside_mm3': 0.0, 'overlap_mm3': 0.0, 'thin_mm2': 0.0, 'inlay_mm2': 0.0}
     for p in PARTS:
         cm = {}
         for side, (z0, z1) in (('top', (THK - INL, THK)), ('bot', (0.0, INL))):
             for c, g in layers[p][side].items():
-                m = prism(g.simplify(0.02, preserve_topology=True).buffer(0), z0, z1)
+                g = g.simplify(0.02, preserve_topology=True).buffer(0)
+                chk['inlay_mm2'] += g.area; chk['thin_mm2'] += max(0.0, g.difference(opening(g, THIN_R)).area)
+                m = prism(g, z0, z1)
                 if m is not None: cm.setdefault(c, []).append(m)
         cm = {c: trimesh.util.concatenate(v) for c, v in cm.items()}
-        b = M(B[p])
+        raw = M(B[p]); b = raw
         for m in cm.values():
             t = m.copy(); z = t.vertices[:, 2]
             t.vertices[:, 2] = np.where(z > THK - 0.01, z + 0.05, np.where(z < 0.01, z - 0.05, z))
             b = b - M(t)
+        for m in cm.values():
+            chk['outside_mm3'] += (M(m) - raw).volume(); chk['overlap_mm3'] += (M(m) ^ b).volume()
         base = T(b.to_mesh()); base.export(f'{outdir}/{design}_{p}_base.stl'); parts3.append((p, base, 1))
         rep[p] = {'base': base.volume}
         for c, m in cm.items():
             cn = c.lstrip('#'); m.export(f'{outdir}/{design}_{p}_{cn}.stl'); parts3.append((f'{p}_{cn}', m, colours.index(c) + 1)); rep[p][c] = m.volume
     write_3mf(f'{outdir}/hanger-good-v2_{design}.3mf', 'hanger-good-v2 %s' % design, parts3)
-    return rep
+    chk = {k: round(v, 2) for k, v in chk.items()}
+    chk['ok'] = all(chk[k] <= lim for k, lim in LIMITS.items())
+    return {'parts': rep, 'checks': chk}
 def to_open(part, g):
     """inverse of to_print"""
     if part == 'yoke': return g
@@ -94,11 +111,3 @@ def to_open(part, g):
     g = rotate(g, FMP, origin=P)
     if part.startswith('outer'): g = rotate(g, 90, origin=HM_OPEN)
     return mirror(g) if right else g
-
-def canvases_tight(B, edge=0.8, hole=0.4):
-    """printable faces: 0.8 mm in from outer edges (edge break), only 0.4 mm from hinge bores / pin gaps"""
-    def one(sec):
-        polys = sec.geoms if hasattr(sec, 'geoms') else [sec]
-        outer = unary_union([Polygon(q.exterior) for q in polys]).buffer(-edge, join_style=1)
-        return sec.buffer(-hole, join_style=1).intersection(outer)
-    return {p: one(section(B[p], THK - 0.05)) for p in PARTS}, {p: one(section(B[p], 0.05)) for p in PARTS}
