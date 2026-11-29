@@ -23,6 +23,8 @@ def make(img_bytes, mime='image/jpeg', ncol=4, name=None, seed=7, route='auto', 
     coach_cfg: drawing-coach settings for motif prints (provider, key, model, rounds, note; start_svg + spec to
     coach an earlier drawing). A key in it is used for this request only and never written anywhere."""
     B, F = geometry()
+    say = (coach_cfg or {}).get('say') or (lambda text: None)      # tells the page which stage is running
+    say('Reading the photo')
     name = name or time.strftime('%Y%m%d-%H%M%S')
     od = os.path.join(OUT, name); os.makedirs(od, exist_ok=True)
     ext = {'image/png': 'png', 'image/webp': 'webp'}.get(mime, 'jpg')
@@ -52,11 +54,13 @@ def make(img_bytes, mime='image/jpeg', ncol=4, name=None, seed=7, route='auto', 
     res['warnings'] += ['Still has problems after a retry: ' + p for p in probs]
     if drawing is not None:                                   # traced motifs: drop slivers before laying them out
         tile = {c: g for c, g in ((c, core.clean(g, patterns.CLEAN_W, 0.4)) for c, g in tile.items()) if not g.is_empty}
+    say('Laying the pattern over the hanger')
     lay, notes = patterns.layout(tile, w, h, spec['kind'], F, single=drawing is not None); t2 = time.time()
     spec['layout'] = notes
     pickle.dump({'lay': lay, 'palette': palette}, open(os.path.join(od, 'layout.pkl'), 'wb'))    # for recolour()
     if notes.get('motifs_placed') == 0:
         res['message'] = 'No motif fits whole on the hanger. Try again, or try a photo closer to the fabric.'
+    say('Cutting the inlays and writing the 3MF')
     rep = core.build('shirt', lay, ['base'] + palette[1:], B, od); t3 = time.time()
     res['preview'] = render.preview(lay, palette, B, os.path.join(od, 'preview.png'))
     res['file'] = os.path.join(od, 'hanger-good-v2_shirt.3mf')

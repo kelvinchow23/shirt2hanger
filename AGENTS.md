@@ -3,7 +3,7 @@
 Instructions for any AI agent working in this repo. `CLAUDE.md` only imports this file.
 
 ## What this is
-A 3D-printed, **print-in-place folding coat hanger** (Bambu printers, AMS up to 4 colours) whose faces carry
+A 3D-printed, **print-in-place folding coat hanger** (any multi-colour printer; made for and printed on Bambu printers with an AMS, up to 4 colours) whose faces carry
 **0.8 mm colour inlays that match a shirt's print**. The app: **take a photo of a shirt, get a print-ready 3MF.**
 Gemini Flash-Lite (free tier) reads the photo. For continuous prints it draws one SVG repeat tile itself. For motif
 prints it describes one motif, FLUX.1-schnell (a Hugging Face Space, free GPU quota) draws it, and the code traces it.

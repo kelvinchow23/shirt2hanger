@@ -181,8 +181,12 @@ def coach_motif(spec, n_colours, photo, cfg, outdir=None):
     palette, names = palette_of(spec, n_colours, contrast=True)
     prov = coach.provider(cfg.get('provider'), cfg.get('key'), cfg.get('model'))
     _, F = pipeline.geometry()
+    say = cfg.get('say') or (lambda text: None)
+    rounds = int(cfg.get('rounds') or coach.ROUNDS)
+    say('Drawing the motif: round 1 of %d' % rounds)
     def log(rec):
         if outdir: rec['picture'].save(os.path.join(outdir, 'round_%d.png' % rec['round']))
+        if rec['round'] < rounds: say('Looked at how round %d prints. Redrawing: round %d of %d' % (rec['round'], rec['round'] + 1, rounds))
     res = coach.run(photo, palette, names, spec.get('motif_subject') or spec.get('summary') or 'motif', F, prov,
                     rounds=int(cfg.get('rounds') or coach.ROUNDS), note=cfg.get('note') or None,
                     start_svg=cfg.get('start_svg') or None, log=log)
@@ -309,6 +313,7 @@ def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, rout
             import coach
             prov = coach.provider(coach_cfg['provider'], coach_cfg.get('key'), coach_cfg.get('model'))
         spec['svg'] = coach_cfg['start_svg']
+        (coach_cfg.get('say') or (lambda text: None))('Redrawing the pattern with your change')
         spec, got, attempts = revise_tile(spec, coach_cfg.get('note') or '', load_photo(img_bytes), n_colours, prov)
         return spec, got, attempts, None
     photo = load_photo(img_bytes)                                          # upright: phone photos carry a rotation tag
@@ -334,6 +339,7 @@ def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, rout
                 try:
                     got, img_k = coach_motif(spec, n_colours, photo, coach_cfg, outdir)
                 except Exception as e:                                # the coach failed: free fallback below
+                    (coach_cfg.get('say') or (lambda text: None))('The drawing AI is busy. Drawing it another way')
                     spec['coach_error'] = str(e).replace(coach_cfg.get('key') or chr(0), '(key)')[:300]
                     got, img_k = draw_motif(spec, n_colours, seed, photo, 'auto')
             elif spec.get('kind') == 'motif': got, img_k = draw_motif(spec, n_colours, seed + k, photo, route if k == 0 else 'draw')

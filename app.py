@@ -1,11 +1,13 @@
 """Shirt -> hanger. Gradio app: runs locally (uv run app.py) and on a host that sets PORT (Render)."""
-import os, glob, html, json, threading, datetime
+import os, glob, html, json, threading, datetime, queue, time
 from dotenv import load_dotenv
 load_dotenv()                                   # GEMINI_API_KEY etc. from a local .env, if there is one
 import gradio as gr
 import pipeline, vision, coach
 
-PRINTING = ('Open the 3MF in Bambu Studio and load the filament colours listed with your hanger (slot 1 is the base). '
+PRINTING = ('Import the 3MF into your slicer and load the filament colours listed with your hanger (slot 1 is the base). '
+            'It needs a printer that can print several colours. Bambu Studio and OrcaSlicer read which part goes in which '
+            'slot; in another slicer, give each part its slot yourself. '
             'Use 0.2 mm layers, elephant foot compensation 0, no supports, and thick bridges off. '
             'It prints folded in one piece: afterwards open the shoulders first, then the wrists.')
 REPO = 'https://github.com/kelvinchow23/shirt2hanger'
@@ -20,8 +22,8 @@ PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if HOSTED else 0))
 _COUNTS, _LOCK = {}, threading.Lock()
 VERSION = (os.environ.get('RENDER_GIT_COMMIT') or '')[:7]      # which commit the hosted app is running
 INTRO = ('# Shirt to hanger\n'
-         '**Take a photo of your shirt. Print a matching hanger.**\n\n'
-         'You get a 3MF of a folding coat hanger in the shirt\'s pattern, for a Bambu printer with up to 4 colours.\n\n'
+         '**Take a photo of your shirt. 3D print a matching hanger.**\n\n'
+         'This app generates a 3MF file for you to import into your 3D printer\'s slicer software to print.\n\n'
          '[Watch the video](%s) · [How it works, and the code](%s)' % (VIDEO, REPO))
 WAIT = 'Stripes and checks take under a minute. Animals and other figures are drawn by an AI and take several minutes: keep the page open.'
 OWN_KEY = ('[Use your own AI key and model](%s#use-your-own-ai-key-and-model): run it on your computer, where the key '
@@ -111,21 +113,87 @@ def _show(res):
             (res['file'] if res['ok'] else None), state, gr.update(open=bool(res['preview']))] + _pickers(palette)
 
 
-def make(photo_path, ncol, provider, model, rounds, note, request: gr.Request = None):
-    if not photo_path: raise gr.Error('Add a photo of the shirt first.')
-    cfg = _cfg(provider, model, rounds, note); _admit(cfg, request)
+# ---------- the status box under the button: what is happening right now ----------
+STYLE = ('<style>.s2h-box{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:10px;'
+         'border:2px solid var(--color-accent,#f97316);font-size:1.05em;line-height:1.45}'
+         '.s2h-spin{flex:none;width:34px;height:34px;border-radius:50%;border:5px solid rgba(128,128,128,.3);'
+         'border-top-color:var(--color-accent,#f97316);animation:s2h-turn .9s linear infinite}'
+         '@keyframes s2h-turn{to{transform:rotate(360deg)}}.s2h-dim{opacity:.7}'
+         '.s2h-ok{border-color:#22a35a}.s2h-bad{border-color:#d9822b}</style>')
+N_OUT = 11          # prev, gallery, tile, info, out, state, change + 4 colour pickers
+
+
+def _busy(stage, secs=None):
+    t = '' if secs is None else ' · %s' % ('%d s' % secs if secs < 60 else '%d min %02d s' % (secs//60, secs % 60))
+    return (STYLE + '<div class="s2h-box s2h-busy"><div class="s2h-spin"></div><div><b>Making your hanger…</b><br>%s%s<br>'
+            '<span class="s2h-dim">Keep this page open.</span></div></div>' % (html.escape(stage), t))
+
+
+def _note(text, ok):
+    return STYLE + '<div class="s2h-box %s"><div>%s</div></div>' % ('s2h-ok' if ok else 's2h-bad', text)
+
+
+DONE = '✅ <b>Done.</b> Your hanger is in step 3. Download the 3MF in step 4, or change it in step 5.'
+
+
+def _run(photo_path, ncol, cfg):
+    """run the pipeline in the background; yield the status box every second while it works, then the result"""
     mime = 'image/png' if photo_path.lower().endswith('.png') else 'image/jpeg'
-    return _show(pipeline.make(open(photo_path, 'rb').read(), mime, int(ncol), coach_cfg=cfg))
+    data = open(photo_path, 'rb').read()
+    stages, box = queue.Queue(), {}
+    cfg['say'] = stages.put
+    def work():
+        try: box['res'] = pipeline.make(data, mime, int(ncol), coach_cfg=cfg)
+        except Exception as e: box['err'] = e
+        finally: stages.put(None)
+    threading.Thread(target=work, daemon=True).start()
+    t0, stage = time.time(), 'Starting'
+    while True:
+        try: item = stages.get(timeout=1.0)
+        except queue.Empty: item = ''
+        if item is None: break
+        stage = item or stage
+        yield [gr.skip()]*N_OUT + [_busy(stage, int(time.time() - t0))]
+    if 'err' in box:
+        yield [gr.skip()]*N_OUT + [_note('⚠️ Something went wrong: %s' % html.escape(str(box['err'])[:300]), False)]; return
+    res = box['res']
+    yield _show(res) + [_note(DONE, True) if res['ok'] else _note('⚠️ ' + html.escape(res['message'] or 'It did not work this time.'), False)]
+
+
+def _refused(e):
+    """a run that cannot start (no photo, daily limit, missing key): say why in the status box"""
+    return [gr.skip()]*N_OUT + [_note('⚠️ ' + html.escape(str(getattr(e, 'message', e))), False)]
+
+
+def make(photo_path, ncol, provider, model, rounds, note, request: gr.Request = None):
+    try:
+        if not photo_path: raise gr.Error('Add a photo of the shirt first (step 1).')
+        cfg = _cfg(provider, model, rounds, None); _admit(cfg, request)
+    except gr.Error as e:
+        yield _refused(e); return
+    yield from _run(photo_path, ncol, cfg)
 
 
 def redraw(photo_path, ncol, provider, model, rounds, note, state, request: gr.Request = None):
-    if not photo_path or not state or not state.get('spec'): raise gr.Error('Make a hanger first, then ask for a change.')
-    if not state.get('svg'): raise gr.Error('This motif was traced, not drawn by the AI, so it cannot be redrawn from a note. Make it again instead.')
-    if not (note or '').strip(): raise gr.Error('Write what to change, for example "even stripes", "navy base" or "pointier ears".')
-    cfg = _cfg(provider, model, rounds, note); _admit(cfg, request)
+    try:
+        if not photo_path or not state or not state.get('spec'): raise gr.Error('Make a hanger first, then ask for a change.')
+        if not state.get('svg'): raise gr.Error('This motif was traced, not drawn by the AI, so it cannot be redrawn from a note. Make it again instead.')
+        if not (note or '').strip(): raise gr.Error('Write what to change, for example "even stripes", "navy base" or "pointier ears".')
+        cfg = _cfg(provider, model, rounds, note); _admit(cfg, request)
+    except gr.Error as e:
+        yield _refused(e); return
     cfg.update(start_svg=state['svg'], spec=state['spec'])
-    mime = 'image/png' if photo_path.lower().endswith('.png') else 'image/jpeg'
-    return _show(pipeline.make(open(photo_path, 'rb').read(), mime, int(ncol), coach_cfg=cfg))
+    yield from _run(photo_path, ncol, cfg)
+
+
+def _lock():
+    """the moment a button is clicked: both buttons off, and the status box says so"""
+    return gr.update(interactive=False), gr.update(interactive=False), _busy('Waiting for the server')
+
+
+def _unlock(status):
+    """when a run ends, however it ends: buttons back on, and no spinner left behind"""
+    return gr.update(interactive=True), gr.update(interactive=True), ('' if 's2h-busy' in (status or '') else status)
 
 
 def recolour(c1, c2, c3, c4, state):
@@ -146,14 +214,15 @@ with gr.Blocks(title='Shirt to hanger') as demo:
     with gr.Row():
         with gr.Column():
             photo = gr.Image(type='filepath', sources=['upload', 'webcam'], label='1. Photo of the shirt', height=340)
-            go = gr.Button('2. Make my hanger', variant='primary')
-            gr.Markdown(WAIT)
-            with gr.Accordion('Options', open=False):
+            with gr.Accordion('Options (not needed)', open=False):
                 ncol = gr.Radio(['2', '3', '4'], value='4', label='Filament colours (at most)')
                 provider = gr.Dropdown(AI_CHOICES, value='', visible=not HOSTED, label='AI that reads the photo and draws '
                                        '(the ones with a key in your .env file)')
                 model = gr.Textbox(label='Model (optional)', placeholder=_model_hint(''), visible=not HOSTED)
                 rounds = gr.Slider(1, 4, value=3, step=1, label='Drawing rounds (the AI looks at its drawing and redraws)')
+            gr.Markdown(WAIT)
+            go = gr.Button('2. Make my hanger', variant='primary', size='lg')
+            status = gr.HTML()
         with gr.Column():
             prev = gr.Image(label='3. Your hanger (front, and the back seen from behind)', height=340)
             out = gr.File(label='4. Download the 3MF and print it')
@@ -174,8 +243,11 @@ with gr.Blocks(title='Shirt to hanger') as demo:
     gr.Markdown(FOOT)
     outs = [prev, gallery, tile, info, out, state, change] + picks
     ins = [photo, ncol, provider, model, rounds, note]
-    go.click(make, ins, outs)
-    again.click(redraw, ins + [state], outs)
+    busy = [go, again, status]
+    go.click(_lock, None, busy, queue=False, api_name=False).then(make, ins, outs + [status], api_name='make') \
+      .then(_unlock, status, busy, queue=False, api_name=False)
+    again.click(_lock, None, busy, queue=False, api_name=False).then(redraw, ins + [state], outs + [status], api_name='redraw') \
+         .then(_unlock, status, busy, queue=False, api_name=False)
     recol.click(recolour, picks + [state], [prev, info])
     provider.change(lambda p: gr.update(placeholder=_model_hint(p)), provider, model, api_name=False)
 

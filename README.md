@@ -4,10 +4,10 @@
 
 **[Watch the video](https://youtube.com/shorts/f9XoekcrVmE)** · **[Try the app](https://shirt2hanger.onrender.com)**
 
-**Take a photo of your shirt. Print a matching hanger.**
+**Take a photo of your shirt. 3D print a matching hanger.**
 
-The app turns the photo into a **print-in-place folding coat hanger** in the shirt's pattern, as a 3MF ready for
-Bambu Studio with up to 4 colours. It is free to try at https://shirt2hanger.onrender.com: 5 hangers per person per
+The app generates a 3MF file for you to import into your 3D printer's slicer software to print: a **print-in-place
+folding coat hanger** in the shirt's pattern, in up to 4 colours. It is free to try at https://shirt2hanger.onrender.com: 5 hangers per person per
 day, and the free server takes about a minute to wake up.
 
 Google Gemini Flash-Lite reads the photo. Stripes, checks and plaids it redraws itself as one repeating tile. Animals,
@@ -77,7 +77,9 @@ Only Gemini has been run so far. The others are wired through the same code and 
 default model names come from the providers' docs on 2026-11-29: if one has been retired, type a current one.
 
 ## Printing
-Open the 3MF in Bambu Studio and set the filament colours shown by the app (slot 1 is the base). 0.2 mm layers,
+Import the 3MF into your slicer and load the filament colours shown by the app (slot 1 is the base). It needs a
+printer that can print several colours. The file was made for and printed from Bambu Studio, which reads which part
+goes in which slot (OrcaSlicer uses the same format); in another slicer, give each part its slot yourself. 0.2 mm layers,
 elephant foot compensation 0, no supports, thick bridges off. After printing, open the shoulders first, then the wrists.
 
 ## Licence

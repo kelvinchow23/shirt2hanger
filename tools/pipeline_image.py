@@ -1,4 +1,4 @@
-"""Make the README's picture: "Take a photo of your shirt" -> "Print a matching hanger".
+"""Make the README's picture: "Take a photo of your shirt" -> "3D print a matching hanger".
 
 Put the pictures in docs/pipeline/ (any of .jpg .jpeg .png .webp), named:
     1_photo     the photo of the shirt
@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC, OUT = os.path.join(ROOT, 'docs', 'pipeline'), os.path.join(ROOT, 'docs', 'pipeline.png')
 # each step: the pictures stacked in its panel (file stem, how to fit it), and the caption under it
 SIMPLE = [([('1_photo', 'cover')], 'Take a photo of your shirt'),
-          ([('3_preview', 'front'), ('4_printed', 'cover')], 'Print a matching hanger')]
+          ([('3_preview', 'front'), ('4_printed', 'cover')], '3D print a matching hanger')]
 STEPS = [([('1_photo', 'cover')], '1. Photo of the shirt'), ([('2_app', 'contain')], '2. Upload it to the app'),
          ([('3_preview', 'front')], '3. Preview and 3MF'), ([('4_printed', 'cover')], '4. Printed hanger')]
 P, GAP, M, CAP, SPLIT, R = 560, 96, 40, 76, 14, 22     # panel, arrow gap, margin, caption height, gap in a stack, corners (px)
