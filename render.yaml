@@ -6,7 +6,8 @@ services:
     runtime: python
     plan: free
     branch: main
-    buildCommand: pip install -r requirements.txt
+    # installs exactly the versions in uv.lock into Render's own environment
+    buildCommand: pip install uv && uv export --frozen --no-dev --no-hashes -o requirements.txt && pip install -r requirements.txt
     startCommand: python app.py
     autoDeploy: true
     envVars:

@@ -1,6 +1,6 @@
 """The pattern paths work end to end without the AI: SVG tiles parse and get checked, drawings get traced, both kinds
 lay out on the real hanger parts, pass the build checks, and look the same front and back where the hanger has both
-faces. The AI and the image model are faked with fixed answers.    python -m pytest"""
+faces. The AI and the image model are faked with fixed answers.    uv run pytest"""
 import io, os, sys, json, zipfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest

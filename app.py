@@ -1,4 +1,4 @@
-"""Shirt -> hanger. Gradio app: runs locally (python app.py) and as a Hugging Face Space."""
+"""Shirt -> hanger. Gradio app: runs locally (uv run app.py) and on a host that sets PORT (Render)."""
 import os, glob, html, json, threading, datetime
 from dotenv import load_dotenv
 load_dotenv()                                   # GEMINI_API_KEY etc. from a local .env, if there is one

@@ -15,7 +15,9 @@ push to `main` (`render.yaml`, SETUP.md). Hugging Face Gradio Spaces need a PRO 
 - Use **personal accounts and a personal API key only.** Never a work key.
 - The key lives in `.env` (git-ignored) locally, or as a Space secret. Never in code, a URL, a log or `out/`.
   `vision.py` sends it in the `x-goog-api-key` header for that reason.
-- Run `python -m pytest` before finishing a change. Report failures honestly.
+- Dependencies live in `pyproject.toml` and `uv.lock` (uv; no `requirements.txt`). Run things with `uv run`.
+- Run `uv run pytest` before finishing a change. Report failures honestly. GitHub runs the tests on Windows,
+  macOS and Linux on every push (`.github/workflows/tests.yml`).
 - Line endings are LF (`.gitattributes`).
 
 ## Pipeline

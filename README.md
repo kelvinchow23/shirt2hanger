@@ -29,26 +29,35 @@ result over the hanger's faces (the back matches the front, motifs are never cut
 Likeness is still rough: the free model's animals are recognizable but not always the right animal.
 
 ## Run it on your computer
-1. Install Python 3.12 from python.org.
-2. In this folder:
+Works on Windows, macOS and Linux. The steps are the same everywhere except the two marked lines. [uv](https://docs.astral.sh/uv/)
+installs the right Python (3.12) and the libraries for you, so there is nothing to activate.
+
+1. Install uv ([other ways](https://docs.astral.sh/uv/getting-started/installation/)), then open a new terminal:
+   - Windows (PowerShell): `winget install --id=astral-sh.uv -e`
+   - macOS and Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+2. Get the code (or download the ZIP from GitHub and open a terminal in the folder):
    ```
-   python -m venv .venv
-   .venv\Scripts\activate
-   pip install -r requirements.txt
+   git clone https://github.com/kelvinchow23/shirt2hanger
+   cd shirt2hanger
    ```
-3. Get a free Gemini key at https://aistudio.google.com/apikey (personal Google account). Copy `.env.example` to
-   `.env` and paste the key after `GEMINI_API_KEY=`. `.env` is ignored by git.
+3. Make your key file by copying the example:
+   - Windows: `copy .env.example .env`
+   - macOS and Linux: `cp .env.example .env`
+4. Get a free Gemini key at https://aistudio.google.com/apikey (personal Google account). Open `.env` in a text editor
+   and paste the key after `GEMINI_API_KEY=`. `.env` is ignored by git.
    Optional, for the fallback motif drawings (used when the drawing AI fails): a free Cloudflare Workers AI account
    (`CF_ACCOUNT_ID`, `CF_API_TOKEN`) or a Hugging Face "Read" token (`HF_TOKEN`). `.env.example` says where to get them.
    Optional: `ANTHROPIC_API_KEY` to have Claude draw motifs by default.
-4. Check the key: `python tools/check_gemini.py`
-5. Start the app: `python app.py`, then open http://localhost:7860
+5. Check the key: `uv run tools/check_gemini.py` (the first `uv run` takes a minute: it downloads Python and the libraries).
+6. Start the app: `uv run app.py`, then open http://localhost:7860
 
-Or run photos without the app: `python tools/run_photo.py shirt1.jpg shirt2.jpg`. Results go to `out/<photo name>/`.
+Or run photos without the app: `uv run tools/run_photo.py shirt1.jpg shirt2.jpg`. Results go to `out/<photo name>/`.
+Run the tests with `uv run pytest`. The tests run on Windows, macOS and Linux on every push.
 
 Stripes and checks use 1-2 free Flash-Lite requests. A motif uses about 4 more requests to the free Flash model, whose
-free allowance is much smaller (about 20 a day when tested), so a free key covers about 4-5 motif hangers a day. On the free tier, Google may use the photos
-to improve its products. Keep billing off on the key's Google project, or every call is charged.
+free allowance is much smaller (about 20 a day when tested), so a free key covers about 4-5 motif hangers a day. On
+the free tier, Google may use the photos to improve its products. Keep billing off on the key's Google project, or
+every call is charged.
 
 ## Photos that work best
 Lay the shirt flat, fill the frame with the print, use even light, and avoid folds and shadows.

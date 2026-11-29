@@ -1,5 +1,5 @@
 """Check the Gemini key in .env: lists the Flash-Lite models it can call and sends one tiny request.
-Never prints the key.    python tools/check_gemini.py"""
+Never prints the key.    uv run tools/check_gemini.py"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from dotenv import load_dotenv

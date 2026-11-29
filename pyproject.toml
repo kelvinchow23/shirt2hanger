@@ -1,0 +1,29 @@
+[project]
+name = "shirt2hanger"
+version = "1.0.0"
+description = "Photo of a shirt in, print-in-place folding coat hanger 3MF out, with the shirt's pattern as colour inlays"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gradio==6.32.0",
+    "gradio_client==2.7.2",
+    "requests==2.34.2",
+    "python-dotenv==1.2.4",
+    "numpy==2.5.5",
+    "pillow==13.0.0",
+    "shapely==2.2.0",
+    "trimesh==5.2.2",
+    "manifold3d==3.5.5",
+    "networkx==3.7",
+    "scipy==1.18.1",
+    "rtree==1.4.1",
+    "svgelements==1.9.6",
+    "opencv-python-headless==5.1.0.95",
+    "anthropic==2.14.0",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.uv]
+package = false          # an app, not a library: uv installs the dependencies only

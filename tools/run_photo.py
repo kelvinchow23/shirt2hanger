@@ -1,6 +1,6 @@
 """Run the app's pipeline on photos from the command line, for testing and prompt tuning.
 
-    python tools/run_photo.py photo1.jpg photo2.jpg [--colours 4] [--runs 1]
+    uv run tools/run_photo.py photo1.jpg photo2.jpg [--colours 4] [--runs 1]
 
 Each run gets out/<photo name>[-n]/ with tile.svg (the AI's drawing), tile.png, preview.png,
 compare.png (photo | drawing | tile | hanger), spec.json and the 3MF. Needs GEMINI_API_KEY in .env."""

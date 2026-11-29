@@ -3,8 +3,8 @@
 Uploads only files that git tracks, so .env, out/ and photos/ never leave this computer. Binary files (the STLs) go up
 through the Hub's large-file storage automatically. Needs a Hugging Face token with write access in HF_WRITE_TOKEN:
 in .env locally, or a repository secret in GitHub Actions. Never put the token on the command line.
-    python tools/deploy_space.py            # update the Space
-    python tools/deploy_space.py --create   # create it first (public, Gradio, free CPU)"""
+    uv run tools/deploy_space.py            # update the Space
+    uv run tools/deploy_space.py --create   # create it first (public, Gradio, free CPU)"""
 import os, sys, subprocess
 from dotenv import load_dotenv
 from huggingface_hub import HfApi
