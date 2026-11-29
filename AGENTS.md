@@ -8,7 +8,8 @@ A 3D-printed, **print-in-place folding coat hanger** (Bambu printers, AMS up to 
 Gemini Flash-Lite (free tier) reads the photo. For continuous prints it draws one SVG repeat tile itself. For motif
 prints it describes one motif, FLUX.1-schnell (a Hugging Face Space, free GPU quota) draws it, and the code traces it.
 The code lays the result over the hanger.
-GitHub is the source; a Hugging Face Space will be the public app (not set up yet, see SETUP.md).
+GitHub (kelvinchow23/shirt2hanger) is the source; the Hugging Face Space kthchow/shirt-to-hanger is the public app
+(SETUP.md; deploy with `tools/deploy_space.py`).
 
 ## Rules for this repo
 - Use **personal accounts and a personal API key only.** Never a work key.
@@ -30,6 +31,7 @@ GitHub is the source; a Hugging Face Space will be the public app (not set up ye
 | `render.py` | Preview PNG (front, and the back as seen from behind) and the tile PNG. |
 | `pipeline.py` | Photo -> 3MF, shared by `app.py` (Gradio) and `tools/run_photo.py`. Saves every run in `out/<name>/`. |
 | `tools/check_gemini.py` | Confirms the key works and lists the Flash-Lite models it can call. |
+| `tools/deploy_space.py` | Uploads the git-tracked files to the Space (`HF_WRITE_TOKEN` in `.env`); also run by the GitHub Action. |
 
 Build checks (`core.build`, every run): colour outside the part ~0 mm³, colour/base overlap ~0 mm³, features thinner
 than 0.9 mm ~0 mm². A run that fails them gives no download.
@@ -77,8 +79,8 @@ zebra_shirt, herringbone, ditsy_floral. Possible seeds for a motif library later
   hanger, judge dye colours not shadows); plaid has the right colours but is blockier than the real sett.
 - FLUX on the 2 raw test drawings: clearly recognisable, but at 24-26 mm a zebra needs 5-6 wide stripes or the
   thin-feature cleanup erases them; the description now asks for that.
-- Known gaps: motifs do not use the hook and leave gaps on the arms; no per-visitor rate limit yet (add before the
-  public Space); no fallback when a daily quota runs out; depends on a third-party FLUX Space being up (a ZeroGPU
+- Known gaps: motifs do not use the hook and leave gaps on the arms; daily limits per visitor and in total are in
+  `app.py` (in memory, reset on restart); no fallback when a daily quota runs out; depends on a third-party FLUX Space being up (a ZeroGPU
   Space of our own would remove that and give each visitor their own quota).
 - Option if FLUX is not faithful enough to the shirt's own drawing style: a paid Gemini image model, which sees the photo.
 - How the earlier good motifs were made (claude.ai chat, Oct-Nov 2026): nothing was hand-drawn. Claude (Opus) drew
@@ -95,4 +97,4 @@ zebra_shirt, herringbone, ditsy_floral. Possible seeds for a motif library later
   thin over 3 rounds (reads more lemur than raccoon: round ears, no outline), zebra 15% -> 4% in 2 rounds (clearly a
   zebra, head weakest). About 4-5 minutes and 4 requests per motif, so the free Flash allowance (~20 a day) covers
   about 4-5 motif hangers. The Claude provider is wired and tested with a faked model only; it needs a personal key.
-- Publish later: GitHub (MIT code, CC BY 4.0 geometry), HF Space (needs LFS for `bases/*.stl`), MakerWorld.
+- Published 2026-11-28: GitHub (MIT code, CC BY 4.0 geometry) and the HF Space. Later: MakerWorld.

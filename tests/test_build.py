@@ -160,3 +160,14 @@ def test_pipeline_coach_keeps_keys_out_of_files(monkeypatch, tmp_path):
     for f in os.listdir(res['outdir']):
         p = os.path.join(res['outdir'], f)
         if f.endswith(('.json', '.svg')): assert 'SECRET' not in open(p, encoding='utf-8').read(), f
+
+
+def test_daily_limits(monkeypatch):
+    """one visitor gets PER_VISITOR runs a day, everyone together PER_DAY, counted by the first forwarded address"""
+    import types, app, gradio as gr
+    monkeypatch.setattr(app, '_COUNTS', {}); monkeypatch.setattr(app, 'PER_VISITOR', 2); monkeypatch.setattr(app, 'PER_DAY', 3)
+    req = lambda ip: types.SimpleNamespace(headers={'x-forwarded-for': ip + ', 10.0.0.1'}, client=types.SimpleNamespace(host='10.0.0.1'))
+    app._take_run(req('1.1.1.1')); app._take_run(req('1.1.1.1'))
+    with pytest.raises(gr.Error): app._take_run(req('1.1.1.1'))
+    app._take_run(req('2.2.2.2'))
+    with pytest.raises(gr.Error): app._take_run(req('3.3.3.3'))

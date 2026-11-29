@@ -1,5 +1,5 @@
 """Shirt -> hanger. Gradio app: runs locally (python app.py) and as a Hugging Face Space."""
-import os, glob, html, json
+import os, glob, html, json, threading, datetime
 from dotenv import load_dotenv
 load_dotenv()                                   # GEMINI_API_KEY etc. from a local .env, if there is one
 import gradio as gr
@@ -8,7 +8,37 @@ import pipeline, vision
 PRINTING = ('**Printing:** open the 3MF in Bambu Studio and set the filament colours to the slots above (slot 1 is the base). '
             'Use 0.2 mm layers, elephant foot compensation 0, no supports, and thick bridges off. '
             'After printing, open the shoulders first, then the wrists.')
+REPO = 'https://github.com/kelvinchow23/shirt2hanger'
+# Daily limits, so one visitor cannot use up the owner's free AI quota. They apply on a Hugging Face Space (SPACE_ID is set
+# there) or when set in the environment; 0 means no limit. Counts reset at midnight UTC and when the Space restarts.
+ON_SPACE = bool(os.environ.get('SPACE_ID'))
+PER_VISITOR = int(os.environ.get('RUNS_PER_VISITOR_PER_DAY') or (5 if ON_SPACE else 0))
+PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if ON_SPACE else 0))
+_COUNTS, _LOCK = {}, threading.Lock()
 PROVIDERS = [('Free (Google Gemini)', 'gemini'), ('Claude (your own Anthropic key)', 'claude')]
+
+
+def _visitor(request):
+    """the visitor's address: the first hop of x-forwarded-for behind the Space's proxy, else the direct client"""
+    if request is None: return 'local'
+    fwd = (request.headers.get('x-forwarded-for') or '').split(',')[0].strip()
+    return fwd or (request.client.host if request.client else 'unknown')
+
+
+def _take_run(request):
+    """count one run against today's limits, or refuse with a message"""
+    if not (PER_VISITOR or PER_DAY): return
+    day, who = datetime.datetime.now(datetime.timezone.utc).date().isoformat(), _visitor(request)
+    with _LOCK:
+        for k in [k for k in _COUNTS if k[0] != day]: del _COUNTS[k]
+        mine, total = _COUNTS.get((day, who), 0), _COUNTS.get((day, '*'), 0)
+        if PER_DAY and total >= PER_DAY:
+            raise gr.Error('This free app has made its %d hangers for today. Try again tomorrow (UTC), or run it on your own '
+                           'computer with your own free key: %s' % (PER_DAY, REPO))
+        if PER_VISITOR and mine >= PER_VISITOR:
+            raise gr.Error('You have made %d hangers today, the daily limit per person. Try again tomorrow (UTC), or run it '
+                           'on your own computer with your own free key: %s' % (PER_VISITOR, REPO))
+        _COUNTS[(day, who)], _COUNTS[(day, '*')] = mine + 1, total + 1
 
 
 def _cfg(provider, key, rounds, note):
@@ -35,18 +65,20 @@ def _show(res):
         (res['file'] if res['ok'] else None), state
 
 
-def make(photo_path, ncol, provider, key, rounds, note):
+def make(photo_path, ncol, provider, key, rounds, note, request: gr.Request = None):
     if not photo_path: raise gr.Error('Add a photo of the shirt first.')
     if not vision.has_key(): raise gr.Error('This server has no AI key (GEMINI_API_KEY), so it cannot read the photo.')
     if provider == 'claude' and not (key or os.environ.get('ANTHROPIC_API_KEY')):
         raise gr.Error('Paste your Anthropic API key to draw with Claude, or choose the free option.')
+    _take_run(request)
     mime = 'image/png' if photo_path.lower().endswith('.png') else 'image/jpeg'
     return _show(pipeline.make(open(photo_path, 'rb').read(), mime, int(ncol), coach_cfg=_cfg(provider, key, rounds, note)))
 
 
-def redraw(photo_path, ncol, provider, key, rounds, note, state):
+def redraw(photo_path, ncol, provider, key, rounds, note, state, request: gr.Request = None):
     if not photo_path or not state or not state.get('svg'): raise gr.Error('Make a motif hanger first, then coach it.')
     if not (note or '').strip(): raise gr.Error('Write what to change, for example "pointier ears" or "thinner stripes".')
+    _take_run(request)
     cfg = _cfg(provider, key, rounds, note); cfg.update(start_svg=state['svg'], spec=state['spec'])
     mime = 'image/png' if photo_path.lower().endswith('.png') else 'image/jpeg'
     return _show(pipeline.make(open(photo_path, 'rb').read(), mime, int(ncol), coach_cfg=cfg))
@@ -56,7 +88,10 @@ with gr.Blocks(title='Shirt to hanger') as demo:
     gr.Markdown('# Shirt to 3D-printed hanger\nLay the shirt flat, fill the frame with the print, and use even light. '
                 'Stripes and checks are redrawn as a repeating tile. Animals, flowers and other figures are drawn as a cute '
                 'cartoon by an AI that looks at how its drawing will print and redraws it, a few rounds. '
-                'You get a print-in-place folding hanger for Bambu printers (up to 4 colours, AMS).')
+                'You get a print-in-place folding hanger for Bambu printers (up to 4 colours, AMS). '
+                'A motif takes about 5 minutes; stripes and checks about 1.' +
+                (' Free use: %d hangers per person per day. Source and run-it-yourself steps: [GitHub](%s).' % (PER_VISITOR, REPO)
+                 if PER_VISITOR else ''))
     state = gr.State({})
     with gr.Row():
         with gr.Column():
@@ -80,6 +115,8 @@ with gr.Blocks(title='Shirt to hanger') as demo:
     outs = [prev, gallery, tile, info, out, state]
     go.click(make, [photo, ncol, provider, key, rounds, note], outs)
     again.click(redraw, [photo, ncol, provider, key, rounds, note, state], outs)
+
+demo.queue(max_size=12)                         # one run at a time (CPU heavy); at most 12 waiting
 
 if __name__ == '__main__':
     demo.launch()

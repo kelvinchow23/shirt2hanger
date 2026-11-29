@@ -1,35 +1,32 @@
 # Publishing: GitHub (source) + Hugging Face Space (the app people use)
 
-## 1. GitHub
-1. On github.com (personal account), click **New repository**, name it `shirt2hanger`, make it Public, and don't add a README.
-2. In this folder:
-```
-git init
-git add .
-git commit -m "First version"
-git branch -M main
-git remote add origin https://github.com/YOUR-GITHUB-NAME/shirt2hanger.git
-git push -u origin main
-```
+- Source: https://github.com/kelvinchow23/shirt2hanger
+- App: https://huggingface.co/spaces/kthchow/shirt-to-hanger (Gradio, free CPU)
 
-## 2. Hugging Face Space
-1. Make a free account at huggingface.co.
-2. Click **New Space**. Name it `shirt-to-hanger`, choose SDK **Gradio** and hardware **CPU basic (free)**, and make it Public.
-3. **Settings -> Variables and secrets -> New secret**: add `GEMINI_API_KEY` = your personal Gemini key. This step is optional. Never put the key in the code.
-4. **Settings -> Access Tokens** (on your HF profile): create a token with **write** access and copy it.
+Use personal accounts and personal keys for all of this, kept separate from work.
 
-## 3. Link them (auto-deploy)
-1. In the GitHub repo, go to **Settings -> Secrets and variables -> Actions -> New secret**: `HF_TOKEN` = the Hugging Face token.
-2. Edit `.github/workflows/sync-to-hf.yml` and set `HF_SPACE: your-hf-username/shirt-to-hanger`, then commit and push.
-3. From then on, every push to GitHub updates the Space. The first build takes a few minutes. The app link is
-   `https://huggingface.co/spaces/your-hf-username/shirt-to-hanger`, and it works on a phone.
+## Deploying the Space
+1. Create a Hugging Face token with **write** access (huggingface.co > Settings > Access Tokens) and paste it after
+   `HF_WRITE_TOKEN=` in `.env`.
+2. `python tools/deploy_space.py --create` the first time, then `python tools/deploy_space.py` after each change.
+   It uploads only files that git tracks, so `.env`, `out/` and `photos/` stay on your computer. The STLs go up
+   through the Hub's large-file storage on their own.
+3. Optional, auto-deploy: in the GitHub repo, Settings > Secrets and variables > Actions > New secret, `HF_TOKEN` =
+   the same write token. Every push to `main` then runs the same script (`.github/workflows/sync-to-hf.yml`).
 
-## Before the first push to the Space
-- Hugging Face rejects binary files that are not stored with Git LFS. Run `git lfs track "*.stl"` and commit
-  `.gitattributes` before the first push. (Not yet tested on a real Space.)
-- Add a per-visitor rate limit to the app first, so one visitor cannot use the whole day's free quota.
+## Space secrets (Space > Settings > Variables and secrets > New secret)
+| Secret | Needed for |
+|---|---|
+| `GEMINI_API_KEY` | Required: reads the photo, draws tiles and motifs. |
+| `CF_ACCOUNT_ID`, `CF_API_TOKEN` | Fallback motif drawings (Cloudflare Workers AI, free). |
+| `HF_TOKEN` | Fallback when Cloudflare is not set (a read token is enough). |
 
-## Notes
-- Free Spaces go to sleep when unused. The first visit after a while takes about 30 s to wake up.
-- If you set the Gemini key on a public Space, everyone's scans use your free quota. Watch it, or leave it out and let people pick the pattern type.
-- Use personal accounts and a personal key for all of this, kept separate from work.
+Never put a key in the code. Visitors who choose Claude paste their own Anthropic key; it is used for that request only.
+
+## Limits
+- On the Space each visitor gets 5 hangers a day and the app 40 in total (`RUNS_PER_VISITOR_PER_DAY`,
+  `RUNS_PER_DAY` as Space variables change them; 0 = no limit). Counts reset at midnight UTC and when the Space restarts.
+- One run at a time, at most 12 waiting. A motif takes about 5 minutes.
+- Everyone's runs use the owner's free Gemini quota. Keep billing off on that key's Google project, so running out
+  means errors, not charges.
+- Free Spaces sleep when unused. The first visit after a while takes about 30 s to wake up.

@@ -16,10 +16,16 @@ license: mit
 Take a photo of a shirt and get a **print-in-place folding coat hanger** in the shirt's pattern, as a 3MF ready for
 Bambu Studio with up to 4 colours.
 
-Google Gemini Flash-Lite reads the photo. Stripes, checks and plaids it redraws itself as one repeating tile. For
-animals, flowers and other figures it describes one motif, and an open image model (FLUX.1-schnell, on Hugging Face)
-draws it. The app cleans the drawing up for printing, lays it over the hanger's faces (the back matches the front,
-motifs are never cut off) and cuts 0.8 mm inlay pockets.
+**Try it:** https://huggingface.co/spaces/kthchow/shirt-to-hanger (free, 5 hangers per person per day).
+
+Google Gemini Flash-Lite reads the photo. Stripes, checks and plaids it redraws itself as one repeating tile. Animals,
+flowers and other figures are drawn by an AI as a cute cartoon motif: it draws in SVG at real size, the app shows it a
+picture of how the drawing will print (too-thin parts in red, beside the hanger), and it critiques and redraws, 2-3
+rounds. You can add a coaching note ("pointier ears") and redraw. The free Gemini Flash model draws by default; paste
+your own Anthropic API key to have Claude draw instead (used for that request only, never stored). The app lays the
+result over the hanger's faces (the back matches the front, motifs are never cut off) and cuts 0.8 mm inlay pockets.
+
+Likeness is still rough: the free model's animals are recognizable but not always the right animal.
 
 ## Run it on your computer
 1. Install Python 3.12 from python.org.
@@ -31,14 +37,16 @@ motifs are never cut off) and cuts 0.8 mm inlay pockets.
    ```
 3. Get a free Gemini key at https://aistudio.google.com/apikey (personal Google account). Copy `.env.example` to
    `.env` and paste the key after `GEMINI_API_KEY=`. `.env` is ignored by git.
-   For motif prints, also make a free Hugging Face account and paste a "Read" token from
-   https://huggingface.co/settings/tokens after `HF_TOKEN=`. Without it, the drawing quota runs out after a couple of tries.
+   Optional, for the fallback motif drawings (used when the drawing AI fails): a free Cloudflare Workers AI account
+   (`CF_ACCOUNT_ID`, `CF_API_TOKEN`) or a Hugging Face "Read" token (`HF_TOKEN`). `.env.example` says where to get them.
+   Optional: `ANTHROPIC_API_KEY` to have Claude draw motifs by default.
 4. Check the key: `python tools/check_gemini.py`
 5. Start the app: `python app.py`, then open http://localhost:7860
 
 Or run photos without the app: `python tools/run_photo.py shirt1.jpg shirt2.jpg`. Results go to `out/<photo name>/`.
 
-The free tier allows a few hundred requests a day (each hanger uses 1-2). On the free tier, Google may use the photos
+Stripes and checks use 1-2 free Flash-Lite requests. A motif uses about 4 more requests to the free Flash model, whose
+free allowance is much smaller (about 20 a day when tested), so a free key covers about 4-5 motif hangers a day. On the free tier, Google may use the photos
 to improve its products. Keep billing off on the key's Google project, or every call is charged.
 
 ## Photos that work best
