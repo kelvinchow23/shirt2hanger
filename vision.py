@@ -93,6 +93,36 @@ def _post(contents):
     except Exception: raise RuntimeError('Gemini returned no answer: %s' % json.dumps(j)[:300])
 
 
+JSON_KEYS = ('Reply with one JSON object only, no other text, with the keys summary, kind, base_colour, colours, '
+             'colour_names, and then tile_mm and svg (continuous) or motif_subject, motif_size_mm, motif_gap_mm and '
+             'motif_clean (motif).')
+
+
+def _json(text):
+    """the model's JSON answer, tolerant of code fences and chatter around it"""
+    import re
+    text = re.sub(r'^```(?:json)?|```$', '', (text or '').strip(), flags=re.M).strip()
+    try: return json.loads(text)
+    except Exception: pass
+    m = re.search(r'\{.*\}', text, re.S)
+    return json.loads(m.group(0)) if m else json.loads(text)
+
+
+def _ask(turns, prov=None):
+    """turns: [{'role': 'user'|'model', 'parts': [str | PIL image]}] -> the answer text.
+    prov: a chosen provider (coach.provider); without one, Gemini Flash-Lite reads the photo with GEMINI_API_KEY."""
+    if prov is not None: return prov.chat(turns, schema=SCHEMA)
+    contents = []
+    for t in turns:
+        parts = []
+        for p in t['parts']:
+            if isinstance(p, str): parts.append({'text': p}); continue
+            buf = io.BytesIO(); p.save(buf, 'JPEG', quality=88)
+            parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(buf.getvalue()).decode()}})
+        contents.append({'role': t['role'], 'parts': parts})
+    return _post(contents)
+
+
 def _hex(c):
     c = str(c or '').strip().lower()
     c = c if c.startswith('#') else '#' + c
@@ -154,10 +184,12 @@ def coach_motif(spec, n_colours, photo, cfg, outdir=None):
 
 
 def coach_available(cfg):
+    import coach
     kind = (cfg.get('provider') or '').lower()
     if cfg.get('key'): return True
-    if kind == 'claude': return bool(os.environ.get('ANTHROPIC_API_KEY'))
-    return bool(os.environ.get('ANTHROPIC_API_KEY') or os.environ.get('GEMINI_API_KEY'))
+    if kind: return kind in coach.PROVIDERS and bool(coach.key_of(kind))
+    kind = (os.environ.get('COACH_PROVIDER') or 'gemini').lower()
+    return kind in coach.PROVIDERS and bool(coach.key_of(kind))
 
 
 def draw_motif(spec, n_colours, seed, photo=None, route='auto'):
@@ -217,29 +249,37 @@ def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, rout
     spec holds what the AI said, plus 'error' if nothing usable came out.
     route for motif prints: 'coach' (draw-render-critique loop, the default when a capable model is available),
     'trace' or 'draw' (the free fallbacks, see draw_motif), or 'auto'."""
-    coach_cfg = coach_cfg or {}
+    coach_cfg = dict(coach_cfg or {})
+    if not coach_cfg.get('provider') and os.environ.get('AI_PROVIDER'):  # .env: one provider and model for every run
+        coach_cfg.update(provider=os.environ['AI_PROVIDER'].strip().lower(), model=coach_cfg.get('model') or os.environ.get('AI_MODEL') or None)
     if coach_cfg.get('start_svg') and coach_cfg.get('spec'):          # coaching an earlier drawing: no new reading
         spec = dict(coach_cfg['spec'])
         got, pic = coach_motif(spec, n_colours, load_photo(img_bytes), coach_cfg, outdir)
         return spec, got, [{'problems': got[4], 'info': got[5]}], pic
     photo = load_photo(img_bytes)                                          # upright: phone photos carry a rotation tag
-    img = photo.copy(); img.thumbnail((1024, 1024)); buf = io.BytesIO(); img.save(buf, 'JPEG', quality=88); del img
+    small = photo.copy(); small.thumbnail((1024, 1024))
     prompt = PROMPT % {'n': n_colours, 'lo': MOTIF_MM[0], 'hi': MOTIF_MM[1]}
-    contents = [{'role': 'user', 'parts': [{'text': prompt}, {'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(buf.getvalue()).decode()}}]}]
+    prov = None
+    if coach_cfg.get('provider'):                            # a chosen provider and model do the whole run
+        import coach
+        prov = coach.provider(coach_cfg['provider'], coach_cfg.get('key'), coach_cfg.get('model'))
+        prompt += chr(10) + chr(10) + JSON_KEYS
+    turns = [{'role': 'user', 'parts': [prompt, small]}]
     attempts, best, drawing = [], None, None
     spec = {}
     for k in range(retries + 1):
         if k == 0 or spec.get('kind') != 'motif':
-            text = _post(contents)
-            try: spec = json.loads(text)
+            text = _ask(turns, prov)
+            try: spec = _json(text)
             except Exception as e: spec = {'raw': text[:4000]}
+            if prov is not None: spec['read_by'] = prov.name
         got, img_k = None, None
         try:
             if spec.get('kind') == 'motif' and route in ('auto', 'coach') and coach_available(coach_cfg) and k == 0:
                 try:
                     got, img_k = coach_motif(spec, n_colours, photo, coach_cfg, outdir)
                 except Exception as e:                                # the coach failed: free fallback below
-                    spec['coach_error'] = str(e)[:300]
+                    spec['coach_error'] = str(e).replace(coach_cfg.get('key') or chr(0), '(key)')[:300]
                     got, img_k = draw_motif(spec, n_colours, seed, photo, 'auto')
             elif spec.get('kind') == 'motif': got, img_k = draw_motif(spec, n_colours, seed + k, photo, route if k == 0 else 'draw')
             else: got = interpret_svg(spec, n_colours)
@@ -253,9 +293,9 @@ def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, rout
         if got and (best is None or len(probs) < len(best[1][4])): best, drawing = (spec, got), img_k
         if not probs: break
         if k < retries and spec.get('kind') != 'motif':                        # motifs: just draw again
-            contents += [{'role': 'model', 'parts': [{'text': text}]},
-                         {'role': 'user', 'parts': [{'text': 'That tile has problems:\n- ' + '\n- '.join(probs) +
-                                                     '\nFix them and send the complete JSON again.'}]}]
+            turns += [{'role': 'model', 'parts': [text]},
+                      {'role': 'user', 'parts': ['That tile has problems:\n- ' + '\n- '.join(probs) +
+                                                 '\nFix them and send the complete JSON again.']}]
     if best is None:
         return {**spec, 'error': 'no usable pattern: ' + '; '.join(attempts[-1]['problems'])}, None, attempts, None
     return best[0], best[1], attempts, drawing

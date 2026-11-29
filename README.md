@@ -13,9 +13,9 @@ day, and the free server takes about a minute to wake up.
 Google Gemini Flash-Lite reads the photo. Stripes, checks and plaids it redraws itself as one repeating tile. Animals,
 flowers and other figures are drawn by an AI as a cute cartoon motif: it draws in SVG at real size, the app shows it a
 picture of how the drawing will print (too-thin parts in red, beside the hanger), and it critiques and redraws, 2-3
-rounds. You can add a coaching note ("pointier ears") and redraw. The free Gemini Flash model draws by default; paste
-your own Anthropic API key to have Claude draw instead (used for that request only, never stored). The app lays the
-result over the hanger's faces (the back matches the front, motifs are never cut off) and cuts 0.8 mm inlay pockets.
+rounds. You can add a coaching note ("pointier ears") and redraw. The free Gemini models do this by default; on your
+own computer you can [use another AI with your own key](#use-your-own-ai-key-and-model). The app lays the result over
+the hanger's faces (the back matches the front, motifs are never cut off) and cuts 0.8 mm inlay pockets.
 
 Likeness is still rough: the free model's animals are recognizable but not always the right animal.
 
@@ -38,7 +38,6 @@ installs the right Python (3.12) and the libraries for you, so there is nothing 
    and paste the key after `GEMINI_API_KEY=`. `.env` is ignored by git.
    Optional, for the fallback motif drawings (used when the drawing AI fails): a free Cloudflare Workers AI account
    (`CF_ACCOUNT_ID`, `CF_API_TOKEN`) or a Hugging Face "Read" token (`HF_TOKEN`). `.env.example` says where to get them.
-   Optional: `ANTHROPIC_API_KEY` to have Claude draw motifs by default.
 5. Check the key: `uv run tools/check_gemini.py` (the first `uv run` takes a minute: it downloads Python and the libraries).
 6. Start the app: `uv run app.py`, then open http://localhost:7860
 
@@ -49,6 +48,31 @@ Stripes and checks use 1-2 free Flash-Lite requests. A motif uses about 4 more r
 free allowance is much smaller (about 20 a day when tested), so a free key covers about 4-5 motif hangers a day. On
 the free tier, Google may use the photos to improve its products. Keep billing off on the key's Google project, or
 every call is charged.
+
+## Use your own AI key and model
+The public app only uses its own free Gemini key and never asks for yours: a key typed into someone else's website
+has to be trusted to that site. To use your own key or another model, run the app on your computer. The key goes in
+your `.env` file, stays on your machine, and is sent only to the provider it belongs to.
+
+| Provider | `.env` variable | Default model |
+|---|---|---|
+| Google Gemini | `GEMINI_API_KEY` | `gemini-flash-latest` |
+| Anthropic Claude | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
+| OpenAI | `OPENAI_API_KEY` | `gpt-6.2-sol` |
+| xAI Grok | `XAI_API_KEY` | `grok-4.7` |
+| Mistral | `MISTRAL_API_KEY` | `mistral-large-4-0` (open weights) |
+| Groq | `GROQ_API_KEY` | `qwen/qwen3.8-27b` (open weights) |
+| Together AI | `TOGETHER_API_KEY` | `Qwen/Qwen3.5-9B` (open weights) |
+| Hugging Face | `HF_TOKEN` | `Qwen/Qwen3.8-27B` (open weights) |
+| OpenRouter | `OPENROUTER_API_KEY` | none: type the model name, any of the hundreds it lists |
+| Ollama (on your computer) | no key | `qwen3-vl:8b` (open weights, free, nothing leaves your machine) |
+
+Add the key to `.env`, restart the app, and pick the provider under **Options**; type a model name there to use a
+different one. Or set `AI_PROVIDER=openai` (and optionally `AI_MODEL=...`) in `.env` to use it for every run, including
+`tools/run_photo.py`. The chosen model reads the photo and draws the pattern, so it must accept images.
+
+Only Gemini has been run so far. The others are wired through the same code and tested with faked replies, and their
+default model names come from the providers' docs on 2026-11-29: if one has been retired, type a current one.
 
 ## Printing
 Open the 3MF in Bambu Studio and set the filament colours shown by the app (slot 1 is the base). 0.2 mm layers,

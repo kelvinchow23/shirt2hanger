@@ -127,7 +127,8 @@ FIXED = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx
 class FakeCoach:
     name = 'fake coach'
     def __init__(self): self.calls = []
-    def chat(self, turns):
+    def chat(self, turns, schema=None):
+        if schema is vision.SCHEMA: self.read = getattr(self, 'read', 0) + 1; return json.dumps(MOTIF)   # reading the photo
         self.calls.append(turns)
         n = len(self.calls)
         return json.dumps({'critique': 'round %d' % n, 'svg': ROUGH if n == 1 else FIXED, 'done': n >= 2})
@@ -150,13 +151,14 @@ def test_coach_loop_redraws_until_printable(geo, tmp_path):
 def test_pipeline_coach_keeps_keys_out_of_files(monkeypatch, tmp_path):
     import coach
     fake = FakeCoach()
-    monkeypatch.setattr(vision, '_post', lambda contents: json.dumps(MOTIF))
+    monkeypatch.setattr(vision, '_post', lambda contents: pytest.fail('a chosen provider must not use the default Gemini reading'))
     monkeypatch.setattr(coach, 'provider', lambda kind=None, key=None, model=None: fake)
     monkeypatch.setattr(draw, 'motif', lambda *a, **k: pytest.fail('the coach failed and the pipeline fell back to the image model'))
     monkeypatch.setattr(pipeline, 'OUT', str(tmp_path))
     res = pipeline.make(_photo(), name='coach', coach_cfg={'provider': 'claude', 'key': 'sk-test-SECRET', 'rounds': 3})
     assert res['ok'], res['message']
     assert 'coached' in res['spec']['tile_checks']['route']
+    assert fake.read == 1 and res['spec']['source'].startswith('fake coach'), 'the chosen provider also reads the photo'
     assert os.path.exists(os.path.join(res['outdir'], 'round_1.png')) and os.path.exists(os.path.join(res['outdir'], 'round_2.png'))
     for f in os.listdir(res['outdir']):
         p = os.path.join(res['outdir'], f)
@@ -191,3 +193,47 @@ def test_coach_switches_model_when_gemini_is_busy(monkeypatch):
     assert asked == ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-3.5-flash'] and g.name == 'Gemini gemini-3.5-flash'
     g.chat([{'role': 'user', 'parts': ['again']}])
     assert asked[3:] == ['gemini-3.5-flash']
+
+
+def test_openai_style_provider(monkeypatch):
+    """the adapter shared by OpenAI, xAI, Mistral, Groq, Together, Hugging Face, OpenRouter and Ollama: pictures go as
+    data URLs, a model without JSON mode gets a second try without it, and an error never carries the key"""
+    import types, coach, requests
+    sent = []
+    def post(url, **kw):
+        sent.append((url, kw))
+        if 'response_format' in kw['json']:
+            return types.SimpleNamespace(status_code=400, text='', json=lambda: {'error': {'message': 'response_format is not supported'}})
+        return types.SimpleNamespace(status_code=200, text='', json=lambda: {'choices': [{'message': {'content': '{"ok": true}'}}]})
+    monkeypatch.setattr(requests, 'post', post); monkeypatch.setenv('GROQ_API_KEY', 'gsk-SECRET')
+    g = coach.provider('groq')
+    assert g.name == 'Groq (open models) qwen/qwen3.8-27b'
+    turns = [{'role': 'user', 'parts': ['draw', Image.new('RGB', (8, 8), '#ff0000')]}, {'role': 'model', 'parts': ['{"svg": ""}']},
+             {'role': 'user', 'parts': ['again']}]
+    assert json.loads(g.chat(turns)) == {'ok': True}
+    assert [u for u, _ in sent] == ['https://api.groq.com/openai/v1/chat/completions']*2 and 'response_format' not in sent[1][1]['json']
+    msgs = sent[1][1]['json']['messages']
+    assert msgs[0]['content'][1]['image_url']['url'].startswith('data:image/png;base64,') and msgs[1] == {'role': 'assistant', 'content': '{"svg": ""}'}
+    assert sent[0][1]['headers'] == {'Authorization': 'Bearer gsk-SECRET'}
+    monkeypatch.setattr(requests, 'post', lambda url, **kw: types.SimpleNamespace(
+        status_code=401, text='', json=lambda: {'error': {'message': 'bad key gsk-SECRET'}}))
+    with pytest.raises(RuntimeError) as e: g.chat(turns)
+    assert 'SECRET' not in str(e.value) and '401' in str(e.value)
+
+
+def test_provider_keys_come_from_the_environment(monkeypatch):
+    """keys are read from .env variables, never from the page; a public server ignores a provider choice"""
+    import app, coach, gradio as gr
+    for kind, (label, default, base, env) in coach.PROVIDERS.items():
+        if env: monkeypatch.delenv(env, raising=False)
+    assert coach.available() == ['ollama']
+    with pytest.raises(RuntimeError, match='OPENAI_API_KEY'): coach.provider('openai')
+    with pytest.raises(RuntimeError, match='unknown'): coach.provider('nonsense')
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'k')
+    with pytest.raises(RuntimeError, match='model name'): coach.provider('openrouter')
+    assert coach.provider('openrouter', model='meta/some-model').name == 'OpenRouter (any model) meta/some-model'
+    monkeypatch.setattr(app, 'HOSTED', False)
+    assert app._cfg('openrouter', ' meta/some-model ', 3, '') == {'provider': 'openrouter', 'model': 'meta/some-model', 'rounds': 3, 'note': None}
+    with pytest.raises(gr.Error, match='OPENAI_API_KEY'): app._admit(app._cfg('openai', '', 3, ''), None)
+    monkeypatch.setattr(app, 'HOSTED', True)
+    assert app._cfg('openrouter', 'meta/some-model', 3, '')['provider'] is None

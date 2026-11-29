@@ -17,6 +17,34 @@ ROUNDS = 3
 GEMINI_COACH_MODEL = 'gemini-flash-latest'
 GEMINI_COACH_BACKUPS = ['gemini-3.5-flash']       # tried next when a model is busy (503) or out of free quota (429)
 CLAUDE_MODEL = 'claude-opus-5-5'
+# AI providers for someone running the app with their own key: kind -> (label, default model, base URL of an
+# OpenAI-style API or None for the two with their own adapter, name of the .env variable that holds the key).
+# The model must accept images. The last five serve open-weight models. OpenRouter passes one key on to hundreds of
+# models, so it has no default: give its model name. Ollama runs models on your own computer and needs no key.
+# Model names are from each provider's docs on 2026-11-29; only Gemini has been run here.
+PROVIDERS = {
+    'gemini': ('Google Gemini', GEMINI_COACH_MODEL, None, 'GEMINI_API_KEY'),
+    'claude': ('Anthropic Claude', CLAUDE_MODEL, None, 'ANTHROPIC_API_KEY'),
+    'openai': ('OpenAI', 'gpt-6.2-sol', 'https://api.openai.com/v1', 'OPENAI_API_KEY'),
+    'xai': ('xAI Grok', 'grok-4.7', 'https://api.x.ai/v1', 'XAI_API_KEY'),
+    'mistral': ('Mistral', 'mistral-large-4-0', 'https://api.mistral.ai/v1', 'MISTRAL_API_KEY'),
+    'groq': ('Groq (open models)', 'qwen/qwen3.8-27b', 'https://api.groq.com/openai/v1', 'GROQ_API_KEY'),
+    'together': ('Together AI (open models)', 'Qwen/Qwen3.5-9B', 'https://api.together.ai/v1', 'TOGETHER_API_KEY'),
+    'huggingface': ('Hugging Face (open models)', 'Qwen/Qwen3.8-27B', 'https://router.huggingface.co/v1', 'HF_TOKEN'),
+    'openrouter': ('OpenRouter (any model)', None, 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
+    'ollama': ('Ollama (on this computer)', 'qwen3-vl:8b', 'http://localhost:11434/v1', None),
+}
+
+
+def key_of(kind):
+    """the key for a provider, from the environment (.env); Ollama needs none"""
+    env = PROVIDERS[kind][3]
+    return os.environ.get(env) if env else 'ollama'
+
+
+def available():
+    """the providers that can be used right now: those whose key is in the environment, and Ollama"""
+    return [k for k in PROVIDERS if key_of(k)]
 
 STYLE = """You are drawing ONE motif from this shirt's print as a cute (kawaii) cartoon. It will be 3D printed as flat
 colour inlays on a coat hanger whose arms are 36 mm wide, so the motif is about %(lo)d-%(hi)d mm across and every line,
@@ -64,6 +92,12 @@ def _jpeg(img):
     b = io.BytesIO(); img.convert('RGB').save(b, 'JPEG', quality=88); return b.getvalue()
 
 
+def _scrub(msg, key):
+    """an error message that can be shown or saved: never with the key in it"""
+    msg = str(msg)
+    return msg.replace(key, '(key)') if key else msg
+
+
 class Gemini:
     def __init__(self, key=None, model=None):
         self.key = key or os.environ.get('GEMINI_API_KEY'); self.model = model or os.environ.get('COACH_GEMINI_MODEL') or GEMINI_COACH_MODEL
@@ -71,7 +105,7 @@ class Gemini:
         self.backups = [m.strip() for m in backups.split(',') if m.strip()] if backups is not None else GEMINI_COACH_BACKUPS
         self.name = 'Gemini ' + self.model
 
-    def chat(self, turns):
+    def chat(self, turns, schema=None):
         import requests
         contents = []
         for t in turns:
@@ -80,7 +114,8 @@ class Gemini:
                 if isinstance(p, str): parts.append({'text': p})
                 else: parts.append({'inline_data': {'mime_type': 'image/png', 'data': base64.b64encode(_png(p)).decode()}})
             contents.append({'role': 'user' if t['role'] == 'user' else 'model', 'parts': parts})
-        body = {'contents': contents, 'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': SCHEMA, 'temperature': 0.5}}
+        body = {'contents': contents, 'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': schema or SCHEMA,
+                                                           'temperature': 0.5}}
         import time
         for model in [self.model] + [m for m in self.backups if m != self.model]:
             for wait in (0, 4):                                  # 503 "high demand" is sometimes brief
@@ -92,7 +127,7 @@ class Gemini:
         if r.status_code != 200:
             try: msg = r.json()['error']['message']
             except Exception: msg = r.text
-            raise RuntimeError('Gemini %d: %s' % (r.status_code, msg[:300]))
+            raise RuntimeError('Gemini %d: %s' % (r.status_code, _scrub(msg, self.key)[:300]))
         self.model = model; self.name = 'Gemini ' + model        # later rounds start with the model that answered
         return r.json()['candidates'][0]['content']['parts'][0]['text']
 
@@ -102,7 +137,7 @@ class Claude:
         self.key = key or os.environ.get('ANTHROPIC_API_KEY'); self.model = model or os.environ.get('COACH_CLAUDE_MODEL') or CLAUDE_MODEL
         self.name = 'Claude ' + self.model
 
-    def chat(self, turns):
+    def chat(self, turns, schema=None):
         import anthropic
         client = anthropic.Anthropic(api_key=self.key)
         msgs = []
@@ -120,8 +155,45 @@ class Claude:
         return ''.join(b.text for b in resp.content if b.type == 'text')
 
 
+class OpenAIStyle:
+    """the chat-completions API that OpenAI, xAI (Grok) and OpenRouter all speak"""
+    def __init__(self, label, base, key, model):
+        if not key: raise RuntimeError('%s needs an API key' % label)
+        if not model: raise RuntimeError('%s needs a model name' % label)
+        self.base, self.key, self.model, self.name = base.rstrip('/'), key, model, '%s %s' % (label, model)
+
+    def chat(self, turns, schema=None):
+        import requests
+        msgs = []
+        for t in turns:
+            if t['role'] != 'user':                              # the model's own earlier answer: plain text
+                msgs.append({'role': 'assistant', 'content': ''.join(p for p in t['parts'] if isinstance(p, str))}); continue
+            content = []
+            for p in t['parts']:
+                if isinstance(p, str): content.append({'type': 'text', 'text': p})
+                else: content.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(_png(p)).decode()}})
+            msgs.append({'role': 'user', 'content': content})
+        body = {'model': self.model, 'messages': msgs, 'response_format': {'type': 'json_object'}}
+        for attempt in (1, 2):
+            r = requests.post(self.base + '/chat/completions', timeout=300, headers={'Authorization': 'Bearer ' + self.key}, json=body)
+            if r.status_code != 400 or 'response_format' not in body: break
+            del body['response_format']                          # this model has no JSON mode: the prompt asks for JSON anyway
+        if r.status_code != 200:
+            try: msg = r.json()['error']['message']
+            except Exception: msg = r.text
+            raise RuntimeError('%s %d: %s' % (self.name, r.status_code, _scrub(msg, self.key)[:300]))
+        try: return r.json()['choices'][0]['message']['content']
+        except Exception: raise RuntimeError('%s returned no answer' % self.name)
+
+
 def provider(kind=None, key=None, model=None):
-    kind = (kind or os.environ.get('COACH_PROVIDER') or ('claude' if os.environ.get('ANTHROPIC_API_KEY') else 'gemini')).lower()
+    kind = (kind or os.environ.get('COACH_PROVIDER') or 'gemini').lower()      # the default is the free one, never a paid key
+    if kind not in PROVIDERS: raise RuntimeError('unknown AI provider: %s' % kind)
+    label, default, base, env = PROVIDERS[kind]
+    key = key or key_of(kind)
+    if not key: raise RuntimeError('%s needs its key: add %s to the .env file' % (label, env))
+    if kind == 'ollama': base = os.environ.get('OLLAMA_BASE_URL') or base
+    if base: return OpenAIStyle(label, base, key, model or default)
     return Claude(key, model) if kind == 'claude' else Gemini(key, model)
 
 

@@ -32,9 +32,9 @@ def make(img_bytes, mime='image/jpeg', ncol=4, name=None, seed=7, route='auto', 
         spec, got, attempts, drawing = vision.draw_tile(img_bytes, mime, int(ncol), seed=seed, route=route,
                                                        coach_cfg=coach_cfg, outdir=od)
     except Exception as e:
-        spec, got, attempts, drawing = {'error': str(e)[:300]}, None, [], None
+        spec, got, attempts, drawing = {'error': str(e).replace((coach_cfg or {}).get('key') or chr(0), '(key)')[:300]}, None, [], None
     route_used = ((got[5] or {}).get('route') if got else None) or ''
-    spec['source'] = 'gemini ' + vision.model() + ((' + ' + route_used) if spec.get('kind') == 'motif' else '')
+    spec['source'] = (spec.pop('read_by', None) or 'gemini ' + vision.model()) + ((' + ' + route_used) if spec.get('kind') == 'motif' else '')
     spec['attempts'] = attempts
     if drawing is not None:
         drawing.save(os.path.join(od, 'drawing.png')); res['drawing'] = os.path.join(od, 'drawing.png')
