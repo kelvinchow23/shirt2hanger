@@ -5,10 +5,12 @@ load_dotenv()                                   # GEMINI_API_KEY etc. from a loc
 import gradio as gr
 import pipeline, vision
 
-PRINTING = ('**Printing:** open the 3MF in Bambu Studio and set the filament colours to the slots above (slot 1 is the base). '
+PRINTING = ('Open the 3MF in Bambu Studio and load the filament colours listed with your hanger (slot 1 is the base). '
             'Use 0.2 mm layers, elephant foot compensation 0, no supports, and thick bridges off. '
-            'After printing, open the shoulders first, then the wrists.')
+            'It prints folded in one piece: afterwards open the shoulders first, then the wrists.')
 REPO = 'https://github.com/kelvinchow23/shirt2hanger'
+VIDEO = 'https://youtube.com/shorts/f9XoekcrVmE'
+VIDEO_THUMB = 'https://i.ytimg.com/vi/f9XoekcrVmE/hq720.jpg'
 # Daily limits, so one visitor cannot use up the owner's free AI quota. They apply when hosted (Render sets RENDER, a
 # Hugging Face Space sets SPACE_ID) or when set in the environment; 0 means no limit. Counts reset at midnight UTC and
 # when the server restarts.
@@ -17,6 +19,13 @@ PER_VISITOR = int(os.environ.get('RUNS_PER_VISITOR_PER_DAY') or (5 if HOSTED els
 PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if HOSTED else 0))
 _COUNTS, _LOCK = {}, threading.Lock()
 VERSION = (os.environ.get('RENDER_GIT_COMMIT') or '')[:7]      # which commit the hosted app is running
+INTRO = ('# Shirt to hanger\n'
+         'Upload a photo of a shirt. Get a 3D-printable folding coat hanger in the shirt\'s pattern, ready for a '
+         'Bambu printer with up to 4 colours.\n\n'
+         '[Watch the video](%s) · [How it works, and the code](%s)' % (VIDEO, REPO))
+WAIT = 'Stripes and checks take under a minute. Animals and other figures are drawn by an AI and take several minutes: keep the page open.'
+FOOT = ' · '.join(x for x in ['Free: %d hangers per person per day' % PER_VISITOR if PER_VISITOR else '',
+                              '[Run it yourself](%s)' % REPO, 'Version `%s`' % VERSION if VERSION else ''] if x)
 PROVIDERS = [('Free (Google Gemini)', 'gemini'), ('Claude (your own Anthropic key)', 'claude')]
 
 
@@ -87,36 +96,40 @@ def redraw(photo_path, ncol, provider, key, rounds, note, state, request: gr.Req
 
 
 with gr.Blocks(title='Shirt to hanger') as demo:
-    gr.Markdown('# Shirt to 3D-printed hanger\nLay the shirt flat, fill the frame with the print, and use even light. '
-                'Stripes and checks are redrawn as a repeating tile. Animals, flowers and other figures are drawn as a cute '
-                'cartoon by an AI that looks at how its drawing will print and redraws it, a few rounds. '
-                'You get a print-in-place folding hanger for Bambu printers (up to 4 colours, AMS). '
-                'On the free server a motif takes 10-15 minutes and stripes or checks 2-3; please keep the page open.' +
-                (' Free use: %d hangers per person per day. Source and run-it-yourself steps: [GitHub](%s).' % (PER_VISITOR, REPO)
-                 if PER_VISITOR else ''))
+    with gr.Row():
+        with gr.Column(scale=3):
+            gr.Markdown(INTRO)
+        with gr.Column(scale=1, min_width=200):
+            gr.HTML('<a href="%s" target="_blank" rel="noopener"><img src="%s" alt="Watch the video: 3D printing a coat hanger to '
+                    'match my entire closet" style="width:100%%;max-width:320px;border-radius:8px"></a>' % (VIDEO, VIDEO_THUMB))
     state = gr.State({})
     with gr.Row():
         with gr.Column():
-            photo = gr.Image(type='filepath', sources=['upload', 'webcam'], label='Shirt photo')
-            ncol = gr.Radio(['2', '3', '4'], value='4', label='Max colours')
-            with gr.Accordion('Motif drawing (animals, flowers, objects)', open=False):
-                provider = gr.Radio(PROVIDERS, value='gemini', label='Who draws')
-                key = gr.Textbox(type='password', label='Your Anthropic API key (for Claude)',
+            photo = gr.Image(type='filepath', sources=['upload', 'webcam'], label='1. Photo of the shirt', height=340)
+            go = gr.Button('2. Make my hanger', variant='primary')
+            gr.Markdown(WAIT)
+            with gr.Accordion('Options', open=False):
+                ncol = gr.Radio(['2', '3', '4'], value='4', label='Filament colours (at most)')
+                provider = gr.Radio(PROVIDERS, value='gemini', label='Who draws animals and other figures')
+                key = gr.Textbox(type='password', label='Your Anthropic API key', visible=False,
                                  placeholder='used for this request only, never stored')
-                rounds = gr.Slider(1, 4, value=3, step=1, label='Drawing rounds')
-                note = gr.Textbox(label='Coaching note (optional)', placeholder='e.g. pointier ears, cuter, thinner stripes')
-            go = gr.Button('Make my hanger', variant='primary')
-            again = gr.Button('Redraw the motif with my note')
+                rounds = gr.Slider(1, 4, value=3, step=1, label='Drawing rounds (the AI looks at its drawing and redraws)')
+                note = gr.Textbox(label='Change the drawing', placeholder='e.g. pointier ears, cuter, thinner stripes')
+                again = gr.Button('Redraw with this note')
         with gr.Column():
-            prev = gr.Image(label='Preview: front, and the back as seen from behind')
+            prev = gr.Image(label='3. Your hanger (front, and the back seen from behind)', height=340)
+            out = gr.File(label='4. Download the 3MF and print it')
             info = gr.Markdown()
-            out = gr.File(label='3MF for Bambu Studio')
-            gallery = gr.Gallery(label='Drawing rounds: how each attempt prints (red = too thin)', columns=1, height='auto')
-            tile = gr.Image(label='What gets printed')
-    gr.Markdown(PRINTING + ('\n\nVersion `%s`' % VERSION if VERSION else ''))
+            with gr.Accordion('How it was drawn', open=False):
+                gallery = gr.Gallery(label='Each drawing round as it would print (red = too thin, removed)', columns=1, height='auto')
+                tile = gr.Image(label='What gets printed')
+    with gr.Accordion('How to print it', open=False):
+        gr.Markdown(PRINTING)
+    gr.Markdown(FOOT)
     outs = [prev, gallery, tile, info, out, state]
     go.click(make, [photo, ncol, provider, key, rounds, note], outs)
     again.click(redraw, [photo, ncol, provider, key, rounds, note, state], outs)
+    provider.change(lambda p: gr.update(visible=p == 'claude'), provider, key, api_name=False)
 
 demo.queue(max_size=12)                         # one run at a time (CPU heavy); at most 12 waiting
 

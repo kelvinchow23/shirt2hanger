@@ -1,17 +1,8 @@
----
-title: Shirt to Hanger
-emoji: 👔
-colorFrom: blue
-colorTo: indigo
-sdk: gradio
-sdk_version: 6.32.0
-python_version: "3.12"
-app_file: app.py
-pinned: false
-license: mit
----
-
 # Shirt to hanger
+
+<a href="https://youtube.com/shorts/f9XoekcrVmE"><img src="https://i.ytimg.com/vi/f9XoekcrVmE/hq720.jpg" width="640" alt="Watch the video: 3D printing a coat hanger to match my entire closet"></a>
+
+**[Watch the video](https://youtube.com/shorts/f9XoekcrVmE)** · **[Try the app](https://shirt2hanger.onrender.com)**
 
 Take a photo of a shirt and get a **print-in-place folding coat hanger** in the shirt's pattern, as a 3MF ready for
 Bambu Studio with up to 4 colours.
@@ -58,9 +49,6 @@ Stripes and checks use 1-2 free Flash-Lite requests. A motif uses about 4 more r
 free allowance is much smaller (about 20 a day when tested), so a free key covers about 4-5 motif hangers a day. On
 the free tier, Google may use the photos to improve its products. Keep billing off on the key's Google project, or
 every call is charged.
-
-## Photos that work best
-Lay the shirt flat, fill the frame with the print, use even light, and avoid folds and shadows.
 
 ## Printing
 Open the 3MF in Bambu Studio and set the filament colours shown by the app (slot 1 is the base). 0.2 mm layers,

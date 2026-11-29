@@ -24,5 +24,5 @@ Visitors who choose Claude paste their own Anthropic key; it is used for that re
 - Everyone's runs use the owner's free Gemini quota. Keep billing off on that key's Google project, so running out
   means errors, not charges.
 - If it runs out of memory or is too slow: Render's paid Starter plan, or a Hugging Face Space (Gradio Spaces need a
-  PRO subscription since 2026; `uv run tools/deploy_space.py --create` with `HF_WRITE_TOKEN` in `.env`; a Space also needs a `requirements.txt`,
+  PRO subscription since 2026; `uv run tools/deploy_space.py --create` with `HF_WRITE_TOKEN` in `.env`; a Space also needs its front matter back at the top of the README and a `requirements.txt`,
   made with `uv export --no-dev --no-hashes -o requirements.txt`).

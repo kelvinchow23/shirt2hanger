@@ -33,6 +33,7 @@ push to `main` (`render.yaml`, SETUP.md). Hugging Face Gradio Spaces need a PRO 
 | `render.py` | Preview PNG (front, and the back as seen from behind) and the tile PNG. |
 | `pipeline.py` | Photo -> 3MF, shared by `app.py` (Gradio) and `tools/run_photo.py`. Saves every run in `out/<name>/`. |
 | `tools/check_gemini.py` | Confirms the key works and lists the Flash-Lite models it can call. |
+| `tools/pipeline_image.py` | Builds `docs/pipeline.png` for the README (shirt photo -> printed hanger; `--steps` adds the app and the preview) from pictures in `docs/pipeline/` (git-ignored). |
 | `tools/deploy_space.py` | Uploads the git-tracked files to a Hugging Face Space (`HF_WRITE_TOKEN` in `.env`). Unused while the app is on Render. |
 
 Build checks (`core.build`, every run): colour outside the part ~0 mm³, colour/base overlap ~0 mm³, features thinner
