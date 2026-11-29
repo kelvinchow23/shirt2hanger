@@ -292,6 +292,23 @@ def sticker(tile, base, w=OUTLINE_W):
     return out, oc
 
 
+def _cut_ends(only, g, edge, e, w, h):
+    """Of the colour that sits at one tile edge but not at the opposite one (`only`, a strip e deep), the area that is
+    the END of a shape running into the tile: a stripe cut off at the edge, which shows as a step when tiles join.
+    A shape lying ALONG the edge (the side of a band) is seamless as drawn and does not count.
+    edge: 'left', 'right', 'bottom' or 'top', the edge `only` lies on."""
+    bad = 0.0
+    for piece in (only.geoms if hasattr(only, 'geoms') else [only]):
+        if piece.is_empty or piece.area < 1e-6: continue
+        x0, y0, x1, y1 = piece.bounds
+        L = (y1 - y0) if edge in ('left', 'right') else (x1 - x0)          # its length along the edge
+        d = e + 2*L                                                        # look this far into the tile
+        probe = {'left': box(0, y0, min(d, w), y1), 'right': box(max(w - d, 0), y0, w, y1),
+                 'bottom': box(x0, 0, x1, min(d, h)), 'top': box(x0, max(h - d, 0), x1, h)}[edge]
+        if g.intersection(probe).area >= 0.75*probe.area: bad += piece.area    # it runs deep: an end, not a side
+    return bad
+
+
 def check(tile, w, h, kind):
     """problems to send back to the AI (empty list = fine), and numbers for spec.json"""
     cell = box(0, 0, w, h); probs = []; info = {}
@@ -309,10 +326,13 @@ def check(tile, w, h, kind):
         e = 0.6; mis = 0.0; tot = 0.0
         for g in tile.values():
             g = g.intersection(cell)
-            for a, b in ((box(0, 0, e, h), box(w - e, 0, w, h)), (box(0, 0, w, e), box(0, h - e, w, h))):
-                ga = g.intersection(a); gb = translate(g.intersection(b), -(b.bounds[0] - a.bounds[0]), -(b.bounds[1] - a.bounds[1]))
+            for a, b, ea, eb in ((box(0, 0, e, h), box(w - e, 0, w, h), 'left', 'right'), (box(0, 0, w, e), box(0, h - e, w, h), 'bottom', 'top')):
+                dx, dy = b.bounds[0] - a.bounds[0], b.bounds[1] - a.bounds[1]
+                ga = g.intersection(a); gb = g.intersection(b)
                 if max(ga.area, gb.area) > 0.85*a.area: continue      # a line lying along this edge: seamless as drawn
-                mis += ga.symmetric_difference(gb).area; tot += ga.area + gb.area
+                mis += _cut_ends(ga.difference(translate(gb, -dx, -dy)), g, ea, e, w, h) + \
+                       _cut_ends(gb.difference(translate(ga, dx, dy)), g, eb, e, w, h)
+                tot += ga.area + gb.area
         info['seam_mismatch'] = round(mis/max(tot, 1e-9), 3) if tot > 0 else 0.0
         if tot > 0 and info['seam_mismatch'] > 0.25:
             probs.append('the tile is not seamless: shapes that leave one edge must come back in at the same place on the '

@@ -2,7 +2,8 @@
 Shared by the app (app.py) and the command line (tools/run_photo.py).
 Every run is saved in out/<name>/: the photo, tile.svg or drawing.png (exactly what the AI produced), tile.png (what
 the code made of it), spec.json (what the AI said, the checks, timings), preview.png, the per-colour STLs and the 3MF."""
-import os, json, time
+import os, json, time, pickle
+from shapely.ops import unary_union
 import core, vision, patterns, render
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,6 +54,7 @@ def make(img_bytes, mime='image/jpeg', ncol=4, name=None, seed=7, route='auto', 
         tile = {c: g for c, g in ((c, core.clean(g, patterns.CLEAN_W, 0.4)) for c, g in tile.items()) if not g.is_empty}
     lay, notes = patterns.layout(tile, w, h, spec['kind'], F, single=drawing is not None); t2 = time.time()
     spec['layout'] = notes
+    pickle.dump({'lay': lay, 'palette': palette}, open(os.path.join(od, 'layout.pkl'), 'wb'))    # for recolour()
     if notes.get('motifs_placed') == 0:
         res['message'] = 'No motif fits whole on the hanger. Try again, or try a photo closer to the fabric.'
     rep = core.build('shirt', lay, ['base'] + palette[1:], B, od); t3 = time.time()
@@ -64,3 +66,32 @@ def make(img_bytes, mime='image/jpeg', ncol=4, name=None, seed=7, route='auto', 
     if not rep['checks']['ok']: res['message'] = 'The build checks failed (%s). Do not print this file.' % rep['checks']
     json.dump(spec, open(os.path.join(od, 'spec.json'), 'w'), indent=1)
     return res
+
+
+def hex_colour(c):
+    """'#abc', '#aabbcc', 'rgb(1, 2, 3)' or 'rgba(1, 2, 3, 1)' (colour pickers give any of these) -> '#aabbcc'"""
+    c = str(c or '').strip().lower()
+    if c.startswith('rgb'):
+        v = [float(x) for x in c[c.index('(') + 1:c.index(')')].split(',')[:3]]
+        return '#%02x%02x%02x' % tuple(int(round(min(max(x, 0), 255))) for x in v)
+    return vision._hex(c)
+
+
+def recolour(outdir, colours):
+    """The same hanger shown in other colours, e.g. the filaments you own. Only the picture changes: the 3MF holds
+    no colours, the filament loaded in each slot decides. colours: one per slot, base first.
+    -> (path of the new preview, the palette shown)"""
+    d = pickle.load(open(os.path.join(outdir, 'layout.pkl'), 'rb')); old = d['palette']
+    new = [hex_colour(c) for c in list(colours)[:len(old)]] + old[len(colours):]
+    swap = dict(zip(old, new))
+    lay = {}
+    for p, sides in d['lay'].items():
+        lay[p] = {}
+        for side, cols in sides.items():
+            out = {}
+            for c, g in cols.items():                               # two slots given one colour: draw them together
+                n = swap.get(c, c); out[n] = unary_union([out[n], g]) if n in out else g
+            lay[p][side] = out
+    B, _ = geometry()
+    path = render.preview(lay, new, B, os.path.join(outdir, 'preview_%s.png' % time.strftime('%H%M%S')))
+    return path, new

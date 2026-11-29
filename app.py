@@ -83,6 +83,16 @@ def _admit(cfg, request):
     _take_run(request)
 
 
+def _slots(palette):
+    return ['- **Slot %d%s:** `%s` <span style="display:inline-block;width:14px;height:14px;background:%s;border:1px solid #888;'
+            'vertical-align:middle"></span>' % (i + 1, ' (base)' if i == 0 else '', c, c) for i, c in enumerate(palette)]
+
+
+def _pickers(palette):
+    """one colour picker per filament slot of this hanger, the rest hidden"""
+    return [gr.update(value=palette[i], visible=True) if i < len(palette) else gr.update(visible=False) for i in range(4)]
+
+
 def _show(res):
     s = res['spec']
     lines = ['⚠️ ' + html.escape(m) for m in [res['message']] + res['warnings'] if m]
@@ -92,15 +102,13 @@ def _show(res):
     for r in (s.get('tile_checks') or {}).get('rounds', []):
         lines.append('- Round %d: %s *(too thin: %.0f%%, %s on the hanger)*' % (r['round'], html.escape((r.get('critique') or r.get('error') or '')[:300]),
                                                                        100*r.get('thin', 0), r.get('placed', '?')))
-    for i, c in enumerate(s.get('palette', [])):
-        lines.append('- **Slot %d%s:** `%s` <span style="display:inline-block;width:14px;height:14px;background:%s;border:1px solid #888;vertical-align:middle"></span>'
-                     % (i + 1, ' (base)' if i == 0 else '', c, c))
+    palette = s.get('palette', [])
     rounds = sorted(glob.glob(os.path.join(res['outdir'], 'round_*.png')))
     state = {'spec': {k: v for k, v in s.items() if k in ('summary', 'kind', 'base_colour', 'colours', 'colour_names', 'motif_subject',
-                                                          'motif_size_mm', 'motif_gap_mm', 'motif_clean')},
-             'svg': s.get('svg') if s.get('kind') == 'motif' else None}
-    return res['preview'], rounds or ([res['drawing']] if res['drawing'] else []), res['tile'], '\n'.join(lines), \
-        (res['file'] if res['ok'] else None), state
+                                                          'motif_size_mm', 'motif_gap_mm', 'motif_clean', 'tile_mm')},
+             'svg': s.get('svg'), 'outdir': res['outdir'] if res['preview'] else None, 'head': lines}
+    return [res['preview'], rounds or ([res['drawing']] if res['drawing'] else []), res['tile'], '\n'.join(lines + _slots(palette)),
+            (res['file'] if res['ok'] else None), state, gr.update(open=bool(res['preview']))] + _pickers(palette)
 
 
 def make(photo_path, ncol, provider, model, rounds, note, request: gr.Request = None):
@@ -111,12 +119,20 @@ def make(photo_path, ncol, provider, model, rounds, note, request: gr.Request = 
 
 
 def redraw(photo_path, ncol, provider, model, rounds, note, state, request: gr.Request = None):
-    if not photo_path or not state or not state.get('svg'): raise gr.Error('Make a motif hanger first, then coach it.')
-    if not (note or '').strip(): raise gr.Error('Write what to change, for example "pointier ears" or "thinner stripes".')
+    if not photo_path or not state or not state.get('spec'): raise gr.Error('Make a hanger first, then ask for a change.')
+    if not state.get('svg'): raise gr.Error('This motif was traced, not drawn by the AI, so it cannot be redrawn from a note. Make it again instead.')
+    if not (note or '').strip(): raise gr.Error('Write what to change, for example "even stripes", "navy base" or "pointier ears".')
     cfg = _cfg(provider, model, rounds, note); _admit(cfg, request)
     cfg.update(start_svg=state['svg'], spec=state['spec'])
     mime = 'image/png' if photo_path.lower().endswith('.png') else 'image/jpeg'
     return _show(pipeline.make(open(photo_path, 'rb').read(), mime, int(ncol), coach_cfg=cfg))
+
+
+def recolour(c1, c2, c3, c4, state):
+    """the same hanger in the colours picked, e.g. the filaments you own: a new picture only, no AI and no new file"""
+    if not state or not state.get('outdir'): raise gr.Error('Make a hanger first.')
+    path, palette = pipeline.recolour(state['outdir'], [c for c in (c1, c2, c3, c4) if c])
+    return path, '\n'.join(state.get('head', []) + _slots(palette))
 
 
 with gr.Blocks(title='Shirt to hanger') as demo:
@@ -138,22 +154,29 @@ with gr.Blocks(title='Shirt to hanger') as demo:
                                        '(the ones with a key in your .env file)')
                 model = gr.Textbox(label='Model (optional)', placeholder=_model_hint(''), visible=not HOSTED)
                 rounds = gr.Slider(1, 4, value=3, step=1, label='Drawing rounds (the AI looks at its drawing and redraws)')
-                note = gr.Textbox(label='Change the drawing', placeholder='e.g. pointier ears, cuter, thinner stripes')
-                again = gr.Button('Redraw with this note')
         with gr.Column():
             prev = gr.Image(label='3. Your hanger (front, and the back seen from behind)', height=340)
             out = gr.File(label='4. Download the 3MF and print it')
             info = gr.Markdown()
+            with gr.Accordion('5. Change it', open=False) as change:
+                note = gr.Textbox(label='Tell the AI what to change', placeholder='e.g. even stripes, thicker lines, navy base, pointier ears')
+                again = gr.Button('Redraw with this change')
+                gr.Markdown('The 3MF holds no colours: the filament you load in each slot decides. Pick your filament colours '
+                            'to see how it will look.')
+                with gr.Row():
+                    picks = [gr.ColorPicker(label='Slot %d%s' % (i + 1, ' (base)' if i == 0 else ''), visible=False) for i in range(4)]
+                recol = gr.Button('Show it in these colours')
             with gr.Accordion('How it was drawn', open=False):
                 gallery = gr.Gallery(label='Each drawing round as it would print (red = too thin, removed)', columns=1, height='auto')
                 tile = gr.Image(label='What gets printed')
     with gr.Accordion('How to print it', open=False):
         gr.Markdown(PRINTING)
     gr.Markdown(FOOT)
-    outs = [prev, gallery, tile, info, out, state]
+    outs = [prev, gallery, tile, info, out, state, change] + picks
     ins = [photo, ncol, provider, model, rounds, note]
     go.click(make, ins, outs)
     again.click(redraw, ins + [state], outs)
+    recol.click(recolour, picks + [state], [prev, info])
     provider.change(lambda p: gr.update(placeholder=_model_hint(p)), provider, model, api_name=False)
 
 demo.queue(max_size=12)                         # one run at a time (CPU heavy); at most 12 waiting

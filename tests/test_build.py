@@ -57,6 +57,13 @@ def test_seam_check():
     pane = dict(PLAID, svg='<svg viewBox="0 0 18 18"><rect x="0" y="0" width="2" height="18" fill="#e07020"/>'
                            '<rect x="0" y="0" width="18" height="2" fill="#e07020"/></svg>', tile_mm=[18, 18])
     assert not vision.interpret_svg(pane, 4)[4], 'lines along the tile edge are seamless'
+    even = dict(PLAID, tile_mm=[40, 40], svg='<svg viewBox="0 0 40 40">' + ''.join(
+        '<rect x="0" y="%d" width="40" height="4" fill="%s"/><rect x="%d" y="0" width="4" height="40" fill="%s"/>' % (k, c, k, c)
+        for k, c in ((0, '#e07020'), (10, '#d0a020'), (20, '#a0c0e0'), (30, '#e07020'))) + '</svg>')
+    assert not vision.interpret_svg(even, 4)[4], 'a band along the edge, crossed by other stripes, is seamless'
+    step = dict(PLAID, svg='<svg viewBox="0 0 30 30"><rect x="9" y="0" width="5" height="30" fill="#e07020"/>'
+                           '<rect x="20" y="0" width="5" height="16" fill="#d0a020"/></svg>')
+    assert any('seamless' in p for p in vision.interpret_svg(step, 4)[4]), 'a stripe that stops inside the tile is cut off at the edge'
 
 
 def test_trace_drawing():
@@ -252,3 +259,29 @@ def test_reading_switches_model_when_gemini_is_busy(monkeypatch):
     monkeypatch.delenv('GEMINI_MODEL', raising=False); monkeypatch.delenv('GEMINI_BACKUPS', raising=False)
     assert json.loads(vision._post([])) == {'kind': 'motif'}
     assert asked == ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+
+
+def test_change_a_tile_from_a_note_and_show_it_in_my_colours(monkeypatch, tmp_path):
+    """ "even stripes": the AI gets the photo, its earlier tile and the note, and the new tile is built; then the same
+    hanger is shown in other colours without another AI call or a new file"""
+    import app
+    even = dict(PLAID, tile_mm=[40, 40], svg='<svg viewBox="0 0 40 40">' + ''.join(
+        '<rect x="0" y="%d" width="40" height="4" fill="%s"/><rect x="%d" y="0" width="4" height="40" fill="%s"/>' % (k, c, k, c)
+        for k, c in ((0, '#e07020'), (10, '#d0a020'), (20, '#a0c0e0'), (30, '#e07020'))) + '</svg>')
+    asked = []
+    def post(contents): asked.append(contents); return json.dumps(even)
+    monkeypatch.setattr(vision, '_post', post); monkeypatch.setattr(pipeline, 'OUT', str(tmp_path))
+    keep = {k: PLAID[k] for k in ('summary', 'kind', 'base_colour', 'colours', 'colour_names', 'tile_mm')}
+    res = pipeline.make(_photo(), name='changed', coach_cfg={'start_svg': PLAID['svg'], 'spec': keep, 'note': 'even stripes'})
+    assert res['ok'], res['message']
+    assert len(asked) == 1 and len(asked[0]) == 3, 'one request: the photo, the earlier answer, the change'
+    assert json.loads(asked[0][1]['parts'][0]['text'])['svg'] == PLAID['svg'] and 'even stripes' in asked[0][2]['parts'][0]['text']
+    assert res['spec']['tile_used_mm'] == [40.0, 40.0] and res['spec']['svg'] == even['svg']
+    shown = app._show(res)
+    assert len(shown) == 11 and shown[5]['svg'] == even['svg'] and shown[5]['spec']['tile_mm'] == [40, 40]
+    before = open(res['file'], 'rb').read()
+    path, pal = pipeline.recolour(res['outdir'], ['#000000', 'rgb(255, 255, 255)'])
+    assert os.path.exists(path) and path != res['preview'] and pal == ['#000000', '#ffffff'] + res['spec']['palette'][2:]
+    assert open(res['file'], 'rb').read() == before, 'the 3MF is untouched: it holds no colours'
+    picture, info = app.recolour('#000000', '#ffffff', None, None, shown[5])
+    assert os.path.exists(picture) and '#000000' in info and '#ffffff' in info

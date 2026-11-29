@@ -13,7 +13,9 @@ day, and the free server takes about a minute to wake up.
 Google Gemini Flash-Lite reads the photo. Stripes, checks and plaids it redraws itself as one repeating tile. Animals,
 flowers and other figures are drawn by an AI as a cute cartoon motif: it draws in SVG at real size, the app shows it a
 picture of how the drawing will print (too-thin parts in red, beside the hanger), and it critiques and redraws, 2-3
-rounds. You can add a coaching note ("pointier ears") and redraw. The free Gemini models do this by default; on your
+rounds. Once a hanger is made, type a short instruction to change it ("even stripes", "thicker lines", "navy base",
+"pointier ears") and it is redrawn, or pick your filament colours to see how it will look (the 3MF holds no colours:
+the filament in each slot decides). The free Gemini models do this by default; on your
 own computer you can [use another AI with your own key](#use-your-own-ai-key-and-model). The app lays the result over
 the hanger's faces (the back matches the front, motifs are never cut off) and cuts 0.8 mm inlay pockets.
 

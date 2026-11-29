@@ -244,6 +244,42 @@ def draw_motif(spec, n_colours, seed, photo=None, route='auto'):
     return (palette, t, w, h, probs, info), img
 
 
+def revise_tile(spec, note, photo, n_colours, prov=None, retries=1):
+    """a continuous tile again, changed as its owner asks ("even stripes", "navy base", "thicker lines"): the AI gets the
+    photo, its earlier answer and the note. -> (spec, interpreted or None, attempts)"""
+    small = photo.copy(); small.thumbnail((1024, 1024))
+    prompt = PROMPT % {'n': n_colours, 'lo': MOTIF_MM[0], 'hi': MOTIF_MM[1]}
+    if prov is not None: prompt += chr(10) + chr(10) + JSON_KEYS
+    earlier = {k: spec[k] for k in ('summary', 'kind', 'base_colour', 'colours', 'colour_names', 'tile_mm', 'svg') if k in spec}
+    turns = [{'role': 'user', 'parts': [prompt, small]}, {'role': 'model', 'parts': [json.dumps(earlier)]},
+             {'role': 'user', 'parts': ['The owner of the shirt asks for this change to the tile: %s' % note + chr(10) +
+                                        'Their wish comes before matching the photo. Change only that, keep everything else, '
+                                        'follow the same SVG rules, and send the complete JSON again.']}]
+    attempts, best = [], None
+    for k in range(retries + 1):
+        text = _ask(turns, prov)
+        try: new = _json(text)
+        except Exception: new = {'raw': text[:4000]}
+        got = None
+        try:
+            if new.get('kind') != 'continuous': raise ValueError('keep kind "continuous" and send tile_mm and svg')
+            got = interpret_svg(new, n_colours); probs = got[4]
+        except Exception as e:
+            probs = ['your answer could not be used: %s.' % str(e)[:200]]
+        attempts.append({'problems': probs, 'info': got[5] if got else None})
+        if got and (best is None or len(probs) < len(best[1][4])): best = (new, got)
+        if not probs: break
+        if k < retries:
+            turns += [{'role': 'model', 'parts': [text]},
+                      {'role': 'user', 'parts': ['That tile has problems:' + chr(10) + '- ' + (chr(10) + '- ').join(probs) +
+                                                 chr(10) + 'Fix them and send the complete JSON again.']}]
+    if best is None:
+        return {**spec, 'error': 'the change could not be made: ' + '; '.join(attempts[-1]['problems'])}, None, attempts
+    if prov is not None: best[0]['read_by'] = prov.name
+    best[0]['asked'] = note
+    return best[0], best[1], attempts
+
+
 def load_photo(img_bytes, longest=1800):
     """the photo upright, RGB, at most `longest` px on a side (the size the cut-out route works at). Decoded once and
     shrunk straight away, so a 12 MP phone photo (37 MB as pixels) is not held at full size for the whole run."""
@@ -263,10 +299,18 @@ def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, rout
     coach_cfg = dict(coach_cfg or {})
     if not coach_cfg.get('provider') and os.environ.get('AI_PROVIDER'):  # .env: one provider and model for every run
         coach_cfg.update(provider=os.environ['AI_PROVIDER'].strip().lower(), model=coach_cfg.get('model') or os.environ.get('AI_MODEL') or None)
-    if coach_cfg.get('start_svg') and coach_cfg.get('spec'):          # coaching an earlier drawing: no new reading
+    if coach_cfg.get('start_svg') and coach_cfg.get('spec'):          # changing an earlier result: no new reading
         spec = dict(coach_cfg['spec'])
-        got, pic = coach_motif(spec, n_colours, load_photo(img_bytes), coach_cfg, outdir)
-        return spec, got, [{'problems': got[4], 'info': got[5]}], pic
+        if spec.get('kind') == 'motif':
+            got, pic = coach_motif(spec, n_colours, load_photo(img_bytes), coach_cfg, outdir)
+            return spec, got, [{'problems': got[4], 'info': got[5]}], pic
+        prov = None
+        if coach_cfg.get('provider'):
+            import coach
+            prov = coach.provider(coach_cfg['provider'], coach_cfg.get('key'), coach_cfg.get('model'))
+        spec['svg'] = coach_cfg['start_svg']
+        spec, got, attempts = revise_tile(spec, coach_cfg.get('note') or '', load_photo(img_bytes), n_colours, prov)
+        return spec, got, attempts, None
     photo = load_photo(img_bytes)                                          # upright: phone photos carry a rotation tag
     small = photo.copy(); small.thumbnail((1024, 1024))
     prompt = PROMPT % {'n': n_colours, 'lo': MOTIF_MM[0], 'hi': MOTIF_MM[1]}
