@@ -18,9 +18,9 @@ def _kmeans(px, k, iters=25, seed=0):
 
 def _even_light(a, sigma=40):
     """divide out the slow light falloff and fold shadows, so one dye reads as one colour across the photo"""
-    blur = np.stack([ndimage.gaussian_filter(a[..., i], sigma) for i in range(3)], -1)
-    lum = blur.mean(-1, keepdims=True)
-    return np.clip(a/np.maximum(lum, 1)*lum.mean(), 0, 255)
+    lum = ndimage.gaussian_filter(a.mean(-1, dtype=np.float32), sigma)[..., None]     # blur of the mean = mean of the blurs
+    out = a*(lum.mean()/np.maximum(lum, 1))
+    return np.clip(out, 0, 255, out=out)
 
 
 def extract(img, palette, min_share=0.002):
@@ -31,9 +31,9 @@ def extract(img, palette, min_share=0.002):
     from scipy.optimize import linear_sum_assignment
     k = len(palette)
     img = ImageOps.exif_transpose(img).convert('RGB'); img.thumbnail((1800, 1800))
-    a = _even_light(np.asarray(img, float))
+    a = _even_light(np.asarray(img, np.float32))                          # float32: a 2.4 MP photo is 29 MB, not 58
     ctr = _kmeans(a[::3, ::3].reshape(-1, 3), k)
-    lab = tilemod._snap_labels(a, ctr)
+    lab = tilemod._snap_labels(a, ctr); del a
     lab = tilemod._majority(lab, k, 3)
     bg = np.bincount(lab.ravel(), minlength=k).argmax()                    # the ground is the commonest colour
     fg = ndimage.binary_opening(lab != bg, iterations=2)                   # also parts figures that just touch

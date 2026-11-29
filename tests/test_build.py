@@ -172,3 +172,22 @@ def test_daily_limits(monkeypatch):
     with pytest.raises(gr.Error): app._take_run(req('1.1.1.1'))
     app._take_run(req('2.2.2.2'))
     with pytest.raises(gr.Error): app._take_run(req('3.3.3.3'))
+
+
+def test_coach_switches_model_when_gemini_is_busy(monkeypatch):
+    """a 503 "high demand" on the first model moves on to the backup, and later rounds stay on the one that answered"""
+    import types, coach, requests
+    asked = []
+    def post(url, **kw):
+        model = url.split('/models/')[1].split(':')[0]; asked.append(model)
+        busy = model == 'gemini-flash-latest'
+        return types.SimpleNamespace(status_code=503 if busy else 200, text='busy',
+                                     json=lambda: {'error': {'message': 'high demand'}} if busy else
+                                     {'candidates': [{'content': {'parts': [{'text': '{"critique": "", "svg": "<svg/>", "done": true}'}]}}]})
+    monkeypatch.setattr(requests, 'post', post); monkeypatch.setattr('time.sleep', lambda s: None)
+    monkeypatch.delenv('COACH_GEMINI_MODEL', raising=False); monkeypatch.delenv('COACH_GEMINI_BACKUPS', raising=False)
+    g = coach.Gemini(key='test')
+    assert json.loads(g.chat([{'role': 'user', 'parts': ['draw']}]))['done']
+    assert asked == ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-3.5-flash'] and g.name == 'Gemini gemini-3.5-flash'
+    g.chat([{'role': 'user', 'parts': ['again']}])
+    assert asked[3:] == ['gemini-3.5-flash']

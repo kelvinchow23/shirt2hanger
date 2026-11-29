@@ -15,6 +15,7 @@ import core, tile as tilemod, render, patterns
 
 ROUNDS = 3
 GEMINI_COACH_MODEL = 'gemini-flash-latest'
+GEMINI_COACH_BACKUPS = ['gemini-3.5-flash']       # tried next when a model is busy (503) or out of free quota (429)
 CLAUDE_MODEL = 'claude-opus-5-5'
 
 STYLE = """You are drawing ONE motif from this shirt's print as a cute (kawaii) cartoon. It will be 3D printed as flat
@@ -66,6 +67,8 @@ def _jpeg(img):
 class Gemini:
     def __init__(self, key=None, model=None):
         self.key = key or os.environ.get('GEMINI_API_KEY'); self.model = model or os.environ.get('COACH_GEMINI_MODEL') or GEMINI_COACH_MODEL
+        backups = os.environ.get('COACH_GEMINI_BACKUPS')
+        self.backups = [m.strip() for m in backups.split(',') if m.strip()] if backups is not None else GEMINI_COACH_BACKUPS
         self.name = 'Gemini ' + self.model
 
     def chat(self, turns):
@@ -79,15 +82,18 @@ class Gemini:
             contents.append({'role': 'user' if t['role'] == 'user' else 'model', 'parts': parts})
         body = {'contents': contents, 'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': SCHEMA, 'temperature': 0.5}}
         import time
-        for wait in (0, 4, 12):                                  # 503 "high demand" is usually brief
-            time.sleep(wait)
-            r = requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent', json=body,
-                              timeout=180, headers={'x-goog-api-key': self.key})
-            if r.status_code != 503: break
+        for model in [self.model] + [m for m in self.backups if m != self.model]:
+            for wait in (0, 4):                                  # 503 "high demand" is sometimes brief
+                time.sleep(wait)
+                r = requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', json=body,
+                                  timeout=180, headers={'x-goog-api-key': self.key})
+                if r.status_code != 503: break
+            if r.status_code not in (503, 429): break            # busy or out of quota: the next model
         if r.status_code != 200:
             try: msg = r.json()['error']['message']
             except Exception: msg = r.text
             raise RuntimeError('Gemini %d: %s' % (r.status_code, msg[:300]))
+        self.model = model; self.name = 'Gemini ' + model        # later rounds start with the model that answered
         return r.json()['candidates'][0]['content']['parts'][0]['text']
 
 

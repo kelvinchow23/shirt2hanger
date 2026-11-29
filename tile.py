@@ -90,11 +90,14 @@ def parse(svg_text, tile_mm, palette):
 
 def _snap_labels(a, refs):
     """per pixel: index of the nearest reference colour ('redmean' distance, closer to how eyes judge colour)"""
-    best = np.full(a.shape[:2], np.inf); lab = np.zeros(a.shape[:2], np.int32)
-    for i, c in enumerate(refs):
-        rm = (a[..., 0] + c[0])/2; d = a - c
-        dist = (2 + rm/256)*d[..., 0]**2 + 4*d[..., 1]**2 + (2 + (255 - rm)/256)*d[..., 2]**2
-        m = dist < best; best[m] = dist[m]; lab[m] = i
+    lab = np.zeros(a.shape[:2], np.int32)
+    if a.dtype == np.float32: refs = [np.asarray(c, np.float32) for c in refs]      # stay in float32 (half the memory)
+    for y in range(0, a.shape[0], 256):                  # in strips, so the temporaries stay small on a big photo
+        s = a[y:y + 256]; out = lab[y:y + 256]; best = np.full(s.shape[:2], np.inf)
+        for i, c in enumerate(refs):
+            rm = (s[..., 0] + c[0])/2; d = s - c
+            dist = (2 + rm/256)*d[..., 0]**2 + 4*d[..., 1]**2 + (2 + (255 - rm)/256)*d[..., 2]**2
+            m = dist < best; best[m] = dist[m]; out[m] = i
     return lab
 
 

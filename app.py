@@ -16,6 +16,7 @@ HOSTED = bool(os.environ.get('RENDER') or os.environ.get('SPACE_ID'))
 PER_VISITOR = int(os.environ.get('RUNS_PER_VISITOR_PER_DAY') or (5 if HOSTED else 0))
 PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if HOSTED else 0))
 _COUNTS, _LOCK = {}, threading.Lock()
+VERSION = (os.environ.get('RENDER_GIT_COMMIT') or '')[:7]      # which commit the hosted app is running
 PROVIDERS = [('Free (Google Gemini)', 'gemini'), ('Claude (your own Anthropic key)', 'claude')]
 
 
@@ -112,7 +113,7 @@ with gr.Blocks(title='Shirt to hanger') as demo:
             out = gr.File(label='3MF for Bambu Studio')
             gallery = gr.Gallery(label='Drawing rounds: how each attempt prints (red = too thin)', columns=1, height='auto')
             tile = gr.Image(label='What gets printed')
-    gr.Markdown(PRINTING)
+    gr.Markdown(PRINTING + ('\n\nVersion `%s`' % VERSION if VERSION else ''))
     outs = [prev, gallery, tile, info, out, state]
     go.click(make, [photo, ncol, provider, key, rounds, note], outs)
     again.click(redraw, [photo, ncol, provider, key, rounds, note, state], outs)

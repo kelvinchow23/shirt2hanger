@@ -201,6 +201,17 @@ def draw_motif(spec, n_colours, seed, photo=None, route='auto'):
     return (palette, t, w, h, probs, info), img
 
 
+def load_photo(img_bytes, longest=1800):
+    """the photo upright, RGB, at most `longest` px on a side (the size the cut-out route works at). Decoded once and
+    shrunk straight away, so a 12 MP phone photo (37 MB as pixels) is not held at full size for the whole run."""
+    im = Image.open(io.BytesIO(img_bytes))
+    if im.width*im.height > 16e6: im.draft('RGB', (longest, longest))     # huge JPEGs: decode at 1/2, 1/4 or 1/8 scale
+    im.load(); ImageOps.exif_transpose(im, in_place=True)                 # in place: no second full-size copy
+    if im.mode != 'RGB': im = im.convert('RGB')
+    im.thumbnail((longest, longest))
+    return im
+
+
 def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, route='auto', coach_cfg=None, outdir=None):
     """-> (spec, interpreted or None, attempts, motif image or None).
     spec holds what the AI said, plus 'error' if nothing usable came out.
@@ -209,11 +220,10 @@ def draw_tile(img_bytes, mime='image/jpeg', n_colours=4, retries=1, seed=7, rout
     coach_cfg = coach_cfg or {}
     if coach_cfg.get('start_svg') and coach_cfg.get('spec'):          # coaching an earlier drawing: no new reading
         spec = dict(coach_cfg['spec'])
-        got, pic = coach_motif(spec, n_colours, Image.open(io.BytesIO(img_bytes)), coach_cfg, outdir)
+        got, pic = coach_motif(spec, n_colours, load_photo(img_bytes), coach_cfg, outdir)
         return spec, got, [{'problems': got[4], 'info': got[5]}], pic
-    photo = Image.open(io.BytesIO(img_bytes))
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(img_bytes)))       # phone photos: honour the rotation tag
-    img.thumbnail((1024, 1024)); buf = io.BytesIO(); img.convert('RGB').save(buf, 'JPEG', quality=88)
+    photo = load_photo(img_bytes)                                          # upright: phone photos carry a rotation tag
+    img = photo.copy(); img.thumbnail((1024, 1024)); buf = io.BytesIO(); img.save(buf, 'JPEG', quality=88); del img
     prompt = PROMPT % {'n': n_colours, 'lo': MOTIF_MM[0], 'hi': MOTIF_MM[1]}
     contents = [{'role': 'user', 'parts': [{'text': prompt}, {'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(buf.getvalue()).decode()}}]}]
     attempts, best, drawing = [], None, None
