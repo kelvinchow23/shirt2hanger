@@ -9,11 +9,12 @@ PRINTING = ('**Printing:** open the 3MF in Bambu Studio and set the filament col
             'Use 0.2 mm layers, elephant foot compensation 0, no supports, and thick bridges off. '
             'After printing, open the shoulders first, then the wrists.')
 REPO = 'https://github.com/kelvinchow23/shirt2hanger'
-# Daily limits, so one visitor cannot use up the owner's free AI quota. They apply on a Hugging Face Space (SPACE_ID is set
-# there) or when set in the environment; 0 means no limit. Counts reset at midnight UTC and when the Space restarts.
-ON_SPACE = bool(os.environ.get('SPACE_ID'))
-PER_VISITOR = int(os.environ.get('RUNS_PER_VISITOR_PER_DAY') or (5 if ON_SPACE else 0))
-PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if ON_SPACE else 0))
+# Daily limits, so one visitor cannot use up the owner's free AI quota. They apply when hosted (Render sets RENDER, a
+# Hugging Face Space sets SPACE_ID) or when set in the environment; 0 means no limit. Counts reset at midnight UTC and
+# when the server restarts.
+HOSTED = bool(os.environ.get('RENDER') or os.environ.get('SPACE_ID'))
+PER_VISITOR = int(os.environ.get('RUNS_PER_VISITOR_PER_DAY') or (5 if HOSTED else 0))
+PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if HOSTED else 0))
 _COUNTS, _LOCK = {}, threading.Lock()
 PROVIDERS = [('Free (Google Gemini)', 'gemini'), ('Claude (your own Anthropic key)', 'claude')]
 
@@ -89,7 +90,7 @@ with gr.Blocks(title='Shirt to hanger') as demo:
                 'Stripes and checks are redrawn as a repeating tile. Animals, flowers and other figures are drawn as a cute '
                 'cartoon by an AI that looks at how its drawing will print and redraws it, a few rounds. '
                 'You get a print-in-place folding hanger for Bambu printers (up to 4 colours, AMS). '
-                'A motif takes about 5 minutes; stripes and checks about 1.' +
+                'On the free server a motif takes 10-15 minutes and stripes or checks 2-3; please keep the page open.' +
                 (' Free use: %d hangers per person per day. Source and run-it-yourself steps: [GitHub](%s).' % (PER_VISITOR, REPO)
                  if PER_VISITOR else ''))
     state = gr.State({})
@@ -119,4 +120,5 @@ with gr.Blocks(title='Shirt to hanger') as demo:
 demo.queue(max_size=12)                         # one run at a time (CPU heavy); at most 12 waiting
 
 if __name__ == '__main__':
-    demo.launch()
+    port = os.environ.get('PORT')                # set by hosts such as Render; locally the app is on localhost:7860
+    demo.launch(server_name='0.0.0.0', server_port=int(port)) if port else demo.launch()

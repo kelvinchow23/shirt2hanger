@@ -8,8 +8,8 @@ A 3D-printed, **print-in-place folding coat hanger** (Bambu printers, AMS up to 
 Gemini Flash-Lite (free tier) reads the photo. For continuous prints it draws one SVG repeat tile itself. For motif
 prints it describes one motif, FLUX.1-schnell (a Hugging Face Space, free GPU quota) draws it, and the code traces it.
 The code lays the result over the hanger.
-GitHub (kelvinchow23/shirt2hanger) is the source; the Hugging Face Space kthchow/shirt-to-hanger is the public app
-(SETUP.md; deploy with `tools/deploy_space.py`).
+GitHub (kelvinchow23/shirt2hanger) is the source; the public app is a free Render web service that redeploys on every
+push to `main` (`render.yaml`, SETUP.md). Hugging Face Gradio Spaces need a PRO subscription since 2026.
 
 ## Rules for this repo
 - Use **personal accounts and a personal API key only.** Never a work key.
@@ -31,7 +31,7 @@ GitHub (kelvinchow23/shirt2hanger) is the source; the Hugging Face Space kthchow
 | `render.py` | Preview PNG (front, and the back as seen from behind) and the tile PNG. |
 | `pipeline.py` | Photo -> 3MF, shared by `app.py` (Gradio) and `tools/run_photo.py`. Saves every run in `out/<name>/`. |
 | `tools/check_gemini.py` | Confirms the key works and lists the Flash-Lite models it can call. |
-| `tools/deploy_space.py` | Uploads the git-tracked files to the Space (`HF_WRITE_TOKEN` in `.env`); also run by the GitHub Action. |
+| `tools/deploy_space.py` | Uploads the git-tracked files to a Hugging Face Space (`HF_WRITE_TOKEN` in `.env`). Unused while the app is on Render. |
 
 Build checks (`core.build`, every run): colour outside the part ~0 mm³, colour/base overlap ~0 mm³, features thinner
 than 0.9 mm ~0 mm². A run that fails them gives no download.
@@ -97,4 +97,5 @@ zebra_shirt, herringbone, ditsy_floral. Possible seeds for a motif library later
   thin over 3 rounds (reads more lemur than raccoon: round ears, no outline), zebra 15% -> 4% in 2 rounds (clearly a
   zebra, head weakest). About 4-5 minutes and 4 requests per motif, so the free Flash allowance (~20 a day) covers
   about 4-5 motif hangers. The Claude provider is wired and tested with a faked model only; it needs a personal key.
-- Published 2026-11-28: GitHub (MIT code, CC BY 4.0 geometry) and the HF Space. Later: MakerWorld.
+- Published 2026-11-28: GitHub (MIT code, CC BY 4.0 geometry); app on Render's free plan (512 MB, 0.1 CPU: a motif
+  hanger is about 40-50 s of CPU locally, so 7-8 min there plus the AI time). Later: MakerWorld.

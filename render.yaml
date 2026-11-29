@@ -1,0 +1,29 @@
+# Render Blueprint: the public app as a free web service. Render > New > Blueprint > pick this repo.
+# Every push to main redeploys it. Keys are entered in the Render dashboard (sync: false), never in this file.
+services:
+  - type: web
+    name: shirt2hanger
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      # one thread per math library and fewer malloc arenas, to stay inside the free plan's 512 MB
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: GRADIO_ANALYTICS_ENABLED
+        value: "False"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CF_ACCOUNT_ID
+        sync: false
+      - key: CF_API_TOKEN
+        sync: false
