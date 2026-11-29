@@ -15,6 +15,8 @@ from PIL import Image, ImageOps
 import tile as tilemod
 
 DEFAULT_MODEL = 'gemini-flash-lite-latest'
+BACKUPS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']    # tried next when a model is busy (503), out of free quota
+                                                                # (429) or does not answer; GEMINI_BACKUPS overrides
 API = 'https://generativelanguage.googleapis.com/v1beta'
 MOTIF_MM = (14.0, 26.0)       # motif size on the hanger (arms are 36 mm wide)
 PROMPT = """This is a photo of shirt fabric. It will be recreated as flat colour inlays on a 3D-printed coat hanger
@@ -82,8 +84,17 @@ def has_key(): return bool(os.environ.get('GEMINI_API_KEY'))
 def _post(contents):
     body = {'contents': contents,
             'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': SCHEMA, 'temperature': 0.4}}
-    r = requests.post(f'{API}/models/{model()}:generateContent', json=body, timeout=120,
-                      headers={'x-goog-api-key': os.environ['GEMINI_API_KEY']})
+    backups = os.environ.get('GEMINI_BACKUPS')
+    backups = [m.strip() for m in backups.split(',') if m.strip()] if backups is not None else BACKUPS
+    r, silent = None, ''
+    for m in [model()] + [b for b in backups if b != model()]:        # Google's free models are often "in high demand"
+        try:
+            r = requests.post(f'{API}/models/{m}:generateContent', json=body, timeout=90,
+                              headers={'x-goog-api-key': os.environ['GEMINI_API_KEY']})
+        except requests.exceptions.RequestException as e:
+            r, silent = None, type(e).__name__; continue
+        if r.status_code not in (503, 429): break
+    if r is None: raise RuntimeError('Gemini did not answer (%s). Try again in a few minutes.' % silent)
     if r.status_code != 200:
         try: msg = r.json()['error']['message']
         except Exception: msg = r.text

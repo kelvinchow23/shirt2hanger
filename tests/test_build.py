@@ -237,3 +237,18 @@ def test_provider_keys_come_from_the_environment(monkeypatch):
     with pytest.raises(gr.Error, match='OPENAI_API_KEY'): app._admit(app._cfg('openai', '', 3, ''), None)
     monkeypatch.setattr(app, 'HOSTED', True)
     assert app._cfg('openrouter', 'meta/some-model', 3, '')['provider'] is None
+
+
+def test_reading_switches_model_when_gemini_is_busy(monkeypatch):
+    """the photo reading also moves on to a backup model on 503, 429 or no answer"""
+    import types, requests
+    asked = []
+    def post(url, **kw):
+        m = url.split('/models/')[1].split(':')[0]; asked.append(m)
+        if m == 'gemini-flash-lite-latest': raise requests.exceptions.ReadTimeout('silent')
+        if m == 'gemini-3.5-flash-lite': return types.SimpleNamespace(status_code=503, text='busy', json=lambda: {'error': {'message': 'high demand'}})
+        return types.SimpleNamespace(status_code=200, text='', json=lambda: {'candidates': [{'content': {'parts': [{'text': '{"kind": "motif"}'}]}}]})
+    monkeypatch.setattr(vision.requests, 'post', post); monkeypatch.setenv('GEMINI_API_KEY', 'k')
+    monkeypatch.delenv('GEMINI_MODEL', raising=False); monkeypatch.delenv('GEMINI_BACKUPS', raising=False)
+    assert json.loads(vision._post([])) == {'kind': 'motif'}
+    assert asked == ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']

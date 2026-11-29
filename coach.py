@@ -15,7 +15,8 @@ import core, tile as tilemod, render, patterns
 
 ROUNDS = 3
 GEMINI_COACH_MODEL = 'gemini-flash-latest'
-GEMINI_COACH_BACKUPS = ['gemini-3.5-flash']       # tried next when a model is busy (503) or out of free quota (429)
+GEMINI_COACH_BACKUPS = ['gemini-3.5-flash', 'gemini-3-flash-preview']   # tried next when a model is busy (503), out of
+                                                                        # free quota (429) or does not answer
 CLAUDE_MODEL = 'claude-opus-5-5'
 # AI providers for someone running the app with their own key: kind -> (label, default model, base URL of an
 # OpenAI-style API or None for the two with their own adapter, name of the .env variable that holds the key).
@@ -117,13 +118,18 @@ class Gemini:
         body = {'contents': contents, 'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': schema or SCHEMA,
                                                            'temperature': 0.5}}
         import time
+        r, silent = None, ''
         for model in [self.model] + [m for m in self.backups if m != self.model]:
             for wait in (0, 4):                                  # 503 "high demand" is sometimes brief
                 time.sleep(wait)
-                r = requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', json=body,
-                                  timeout=180, headers={'x-goog-api-key': self.key})
+                try:
+                    r = requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', json=body,
+                                      timeout=150, headers={'x-goog-api-key': self.key})
+                except requests.exceptions.RequestException as e:
+                    r, silent = None, type(e).__name__; break    # no answer at all: do not wait for this model again
                 if r.status_code != 503: break
-            if r.status_code not in (503, 429): break            # busy or out of quota: the next model
+            if r is not None and r.status_code not in (503, 429): break      # busy, out of quota or silent: the next model
+        if r is None: raise RuntimeError('Gemini did not answer (%s)' % silent)
         if r.status_code != 200:
             try: msg = r.json()['error']['message']
             except Exception: msg = r.text
