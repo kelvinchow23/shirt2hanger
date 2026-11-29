@@ -20,8 +20,8 @@ PER_DAY = int(os.environ.get('RUNS_PER_DAY') or (40 if HOSTED else 0))
 _COUNTS, _LOCK = {}, threading.Lock()
 VERSION = (os.environ.get('RENDER_GIT_COMMIT') or '')[:7]      # which commit the hosted app is running
 INTRO = ('# Shirt to hanger\n'
-         'Upload a photo of a shirt. Get a 3D-printable folding coat hanger in the shirt\'s pattern, ready for a '
-         'Bambu printer with up to 4 colours.\n\n'
+         '**Take a photo of your shirt. Print a matching hanger.**\n\n'
+         'You get a 3MF of a folding coat hanger in the shirt\'s pattern, for a Bambu printer with up to 4 colours.\n\n'
          '[Watch the video](%s) · [How it works, and the code](%s)' % (VIDEO, REPO))
 WAIT = 'Stripes and checks take under a minute. Animals and other figures are drawn by an AI and take several minutes: keep the page open.'
 FOOT = ' · '.join(x for x in ['Free: %d hangers per person per day' % PER_VISITOR if PER_VISITOR else '',

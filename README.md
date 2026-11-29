@@ -4,11 +4,11 @@
 
 **[Watch the video](https://youtube.com/shorts/f9XoekcrVmE)** · **[Try the app](https://shirt2hanger.onrender.com)**
 
-Take a photo of a shirt and get a **print-in-place folding coat hanger** in the shirt's pattern, as a 3MF ready for
-Bambu Studio with up to 4 colours.
+**Take a photo of your shirt. Print a matching hanger.**
 
-**Try it:** https://shirt2hanger.onrender.com (free, 5 hangers per person per day; slow: the free server wakes in
-about a minute and a motif takes 10-15 minutes).
+The app turns the photo into a **print-in-place folding coat hanger** in the shirt's pattern, as a 3MF ready for
+Bambu Studio with up to 4 colours. It is free to try at https://shirt2hanger.onrender.com: 5 hangers per person per
+day, and the free server takes about a minute to wake up.
 
 Google Gemini Flash-Lite reads the photo. Stripes, checks and plaids it redraws itself as one repeating tile. Animals,
 flowers and other figures are drawn by an AI as a cute cartoon motif: it draws in SVG at real size, the app shows it a
