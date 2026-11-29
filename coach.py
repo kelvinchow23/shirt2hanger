@@ -7,7 +7,7 @@ Providers: Gemini (the free key in .env, a Flash model, not Flash-Lite, which ca
 Anthropic key: the user's own, pasted in the app, or ANTHROPIC_API_KEY in .env). Keys are used for the request only,
 never stored or logged.
 """
-import io, os, re, json, base64
+import io, os, re, json, base64, tempfile
 import numpy as np
 from PIL import Image, ImageDraw
 from shapely.affinity import translate
@@ -161,8 +161,9 @@ def assess(svg, palette, F, gap=5.0, hi=26.0):
     for c, g in thin.items(): render._fill(big, g, '#ff2020', tf)
     import pipeline
     B, _ = pipeline.geometry()
-    hp = render.preview(lay, palette, B, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out', '_coach_hanger.png'))
-    hanger = Image.open(hp).convert('RGB'); hanger = hanger.crop((0, 0, hanger.width, hanger.height//2))   # front only
+    with tempfile.TemporaryDirectory() as td:        # a scratch file of its own: no fixed folder needed, no clash between runs
+        with Image.open(render.preview(lay, palette, B, os.path.join(td, 'hanger.png'))) as im: hanger = im.convert('RGB')
+    hanger = hanger.crop((0, 0, hanger.width, hanger.height//2))   # front only
     hanger = hanger.resize((int(hanger.width*H/hanger.height), H))
     pic = Image.new('RGB', (big.width + hanger.width + 20, H), 'white'); pic.paste(big, (0, 0)); pic.paste(hanger, (big.width + 20, 0))
     return clean, w + gap, h + gap, frac, notes['motifs_placed'], pic

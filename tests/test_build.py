@@ -133,7 +133,7 @@ class FakeCoach:
         return json.dumps({'critique': 'round %d' % n, 'svg': ROUGH if n == 1 else FIXED, 'done': n >= 2})
 
 
-def test_coach_loop_redraws_until_printable(geo):
+def test_coach_loop_redraws_until_printable(geo, tmp_path):
     import coach
     B, F = geo
     fake = FakeCoach()
@@ -144,7 +144,7 @@ def test_coach_loop_redraws_until_printable(geo):
     second = fake.calls[1]
     assert any(not isinstance(p, str) for t in second[1:] for p in t['parts']), 'round 2 sees a picture of round 1'
     lay, notes = patterns.layout(res['tile'], res['w'], res['h'], 'motif', F, single=True)
-    assert notes['motifs_placed'] >= 4 and core.build('t', lay, ['base', '#f4efe6', '#223246'], B, os.path.join(os.path.dirname(__file__), '..', 'out', '_t'))['checks']['ok']
+    assert notes['motifs_placed'] >= 4 and core.build('t', lay, ['base', '#f4efe6', '#223246'], B, str(tmp_path))['checks']['ok']
 
 
 def test_pipeline_coach_keeps_keys_out_of_files(monkeypatch, tmp_path):
@@ -152,6 +152,7 @@ def test_pipeline_coach_keeps_keys_out_of_files(monkeypatch, tmp_path):
     fake = FakeCoach()
     monkeypatch.setattr(vision, '_post', lambda contents: json.dumps(MOTIF))
     monkeypatch.setattr(coach, 'provider', lambda kind=None, key=None, model=None: fake)
+    monkeypatch.setattr(draw, 'motif', lambda *a, **k: pytest.fail('the coach failed and the pipeline fell back to the image model'))
     monkeypatch.setattr(pipeline, 'OUT', str(tmp_path))
     res = pipeline.make(_photo(), name='coach', coach_cfg={'provider': 'claude', 'key': 'sk-test-SECRET', 'rounds': 3})
     assert res['ok'], res['message']
