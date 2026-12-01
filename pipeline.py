@@ -67,7 +67,11 @@ def make(img_bytes, mime='image/jpeg', ncol=4, name=None, seed=7, route='auto', 
     spec['checks'] = rep['checks']
     spec['timing_s'] = {'ai': round(t1 - t0, 1), 'layout': round(t2 - t1, 1), 'build': round(t3 - t2, 1)}
     res['ok'] = rep['checks']['ok'] and not res['message']
-    if not rep['checks']['ok']: res['message'] = 'The build checks failed (%s). Do not print this file.' % rep['checks']
+    if not rep['checks']['ok']:
+        c, words = rep['checks'], {'thin_mm2': 'parts too thin to print (%.1f mm², limit %.1f)', 'outside_mm3': 'colour outside the hanger (%.1f mm³, limit %.1f)',
+                                   'overlap_mm3': 'colours overlapping (%.1f mm³, limit %.1f)'}
+        why = ', '.join(words[k] % (c[k], lim) for k, lim in core.LIMITS.items() if c[k] > lim)
+        res['message'] = 'This hanger failed its print checks: %s. No file is given, because it would not print well.' % why
     json.dump(spec, open(os.path.join(od, 'spec.json'), 'w'), indent=1)
     return res
 

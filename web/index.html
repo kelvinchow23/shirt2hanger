@@ -11,6 +11,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#161514;--card:#211f1d;--text:#f1eeea;--dim:#a8a199;--line:#3a3632;--accent:#ff7a2f;
   --accent-d:#ff8f50;--on-accent:#1a0d04;--warn:#ffb866;--warn-bg:#3a2a14}}
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--text);font:17px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   min-height:100vh;display:flex;flex-direction:column}
@@ -438,7 +439,8 @@ function showResult(r) {
   result = r; shown = job;
   $('preview').src = r.preview;
   say('summary', [r.summary, r.kind === 'motif' ? 'Drawn as a repeated motif.' : ''].filter(Boolean).join(' '));
-  say('result-msg', r.notes.join(' ')); say('change-msg', '');
+  say('result-msg', r.notes.join(' ') + (r.file ? '' : r.can_redraw ? ' Open "Change it" below and ask for it to be fixed, for example "thicker lines" or "simpler", or make it again.' : ' Make it again.'));
+  say('change-msg', ''); $('change').open = !r.file && r.can_redraw;
   $('get').hidden = $('get-hint').hidden = !r.file;
   if (r.file) { $('download').href = r.file; $('download').setAttribute('download', r.filename); }
   slots(r.palette);
@@ -448,7 +450,7 @@ function showResult(r) {
   $('rounds-list').replaceChildren(...r.rounds.map(x => el('li', {}, 'Round ' + x.round + ': ' + x.text + ' ',
     el('span', {className: 'dim'}, '(too thin: ' + x.thin + '%, ' + x.placed + ' on the hanger)'))));
   $('drawn').replaceChildren(...r.drawings.concat(r.tile ? [r.tile] : []).map(u => el('img', {src: u, alt: 'The drawing as it would print', loading: 'lazy'})));
-  $('change').open = $('how').open = false; $('howto').open = false;
+  $('how').open = $('howto').open = false;
   show('result');
 }
 function openIn(slicer) {
