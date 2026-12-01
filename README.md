@@ -77,7 +77,11 @@ Only Gemini has been run so far. The others are wired through the same code and 
 default model names come from the providers' docs on 2026-11-29: if one has been retired, type a current one.
 
 ## Printing
-Import the 3MF into your slicer and load the filament colours shown by the app (slot 1 is the base). It needs a
+On a computer, the app's **Open in Bambu Studio** and **Open in OrcaSlicer** buttons send the 3MF straight to that
+slicer (Bambu Studio first asks whether to open a file from this site). Phone apps such as Bambu Handy cannot slice a
+3MF file: download it there, send it to your computer and open it in your slicer.
+
+Or import the 3MF into your slicer and load the filament colours shown by the app (slot 1 is the base). It needs a
 printer that can print several colours. The file was made for and printed from Bambu Studio, which reads which part
 goes in which slot (OrcaSlicer uses the same format); in another slicer, give each part its slot yourself. 0.2 mm layers,
 elephant foot compensation 0, no supports, thick bridges off. After printing, open the shoulders first, then the wrists.

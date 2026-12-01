@@ -278,7 +278,7 @@ def test_change_a_tile_from_a_note_and_show_it_in_my_colours(monkeypatch, tmp_pa
     assert json.loads(asked[0][1]['parts'][0]['text'])['svg'] == PLAID['svg'] and 'even stripes' in asked[0][2]['parts'][0]['text']
     assert res['spec']['tile_used_mm'] == [40.0, 40.0] and res['spec']['svg'] == even['svg']
     shown = app._show(res)
-    assert len(shown) == 11 and shown[5]['svg'] == even['svg'] and shown[5]['spec']['tile_mm'] == [40, 40]
+    assert len(shown) == 12 and shown[5]['svg'] == even['svg'] and shown[5]['spec']['tile_mm'] == [40, 40]
     before = open(res['file'], 'rb').read()
     path, pal = pipeline.recolour(res['outdir'], ['#000000', 'rgb(255, 255, 255)'])
     assert os.path.exists(path) and path != res['preview'] and pal == ['#000000', '#ffffff'] + res['spec']['palette'][2:]
