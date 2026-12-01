@@ -13,7 +13,7 @@ Use personal accounts and personal keys for all of this, kept separate from work
    - `CF_ACCOUNT_ID`, `CF_API_TOKEN`: fallback motif drawings (Cloudflare Workers AI, free).
 4. **Apply**. The first build takes a few minutes. After that, every push to `main` redeploys the app.
 
-Visitors who choose Claude paste their own Anthropic key; it is used for that request only.
+The app never asks visitors for a key: it uses only the keys entered here.
 
 ## The free plan
 - 512 MB of memory and 0.1 CPU. A motif hanger takes 10-15 minutes there (stripes and checks 2-3), and one run
@@ -23,6 +23,5 @@ Visitors who choose Claude paste their own Anthropic key; it is used for that re
   environment variables change them; 0 = no limit). Counts reset at midnight UTC and when the service restarts.
 - Everyone's runs use the owner's free Gemini quota. Keep billing off on that key's Google project, so running out
   means errors, not charges.
-- If it runs out of memory or is too slow: Render's paid Starter plan, or a Hugging Face Space (Gradio Spaces need a
-  PRO subscription since 2026; `uv run tools/deploy_space.py --create` with `HF_WRITE_TOKEN` in `.env`; a Space also needs its front matter back at the top of the README and a `requirements.txt`,
-  made with `uv export --no-dev --no-hashes -o requirements.txt`).
+- If it runs out of memory or is too slow: Render's paid Starter plan. (The app no longer uses Gradio, so
+  `tools/deploy_space.py` and a Hugging Face Gradio Space no longer fit it; a Space would have to be a Docker Space.)

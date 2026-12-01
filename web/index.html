@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shirt to hanger</title>
+<meta name="description" content="Take a photo of your shirt. 3D print a matching hanger.">
+<style>
+:root{--bg:#faf8f5;--card:#fff;--text:#1d1b19;--dim:#6b655e;--line:#e2ddd6;--accent:#e8590c;--accent-d:#c94a06;--on-accent:#fff;
+  --ok:#22a35a;--warn:#b25c00;--warn-bg:#fff3e0;--r:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#161514;--card:#211f1d;--text:#f1eeea;--dim:#a8a199;--line:#3a3632;--accent:#ff7a2f;
+  --accent-d:#ff8f50;--on-accent:#1a0d04;--warn:#ffb866;--warn-bg:#3a2a14}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:17px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  min-height:100vh;display:flex;flex-direction:column}
+a{color:inherit}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 24px;max-width:1120px;width:100%;margin:0 auto}
+.brand{font-weight:700;font-size:1.05rem;background:none;border:0;color:inherit;cursor:pointer;padding:0;font-family:inherit}
+header nav{display:flex;gap:18px;font-size:.95rem}
+header nav a{color:var(--dim);text-decoration:none}
+header nav a:hover{color:var(--text);text-decoration:underline}
+main{flex:1;display:flex;width:100%;max-width:1120px;margin:0 auto;padding:8px 24px 40px}
+.screen{display:none;width:100%;margin:auto 0;animation:in .25s ease}
+.screen.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.screen{animation:none}.spin{animation-duration:2.5s}}
+h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.08;letter-spacing:-.02em;margin:0 0 16px}
+h2{font-size:clamp(1.5rem,3.4vw,2.1rem);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px}
+h3{font-size:1.05rem;margin:0 0 8px}
+p{margin:0 0 12px}
+.dim{color:var(--dim)}
+.small{font-size:.92rem}
+.center{text-align:center}
+.narrow{max-width:640px;margin-left:auto;margin-right:auto}
+button,.btn{font:inherit;font-weight:600;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);
+  padding:11px 22px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover,.btn:hover{border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.primary:hover{background:var(--accent-d);border-color:var(--accent-d)}
+.big{font-size:1.15rem;padding:15px 34px}
+.link{background:none;border:0;padding:6px 4px;color:var(--dim);font-weight:500;text-decoration:underline;border-radius:6px}
+.link:hover{color:var(--text)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.phone .desk{display:none !important}
+html:not(.phone) .phoneonly{display:none !important}
+
+/* 1. what the app does */
+.splash{display:grid;grid-template-columns:1fr auto;gap:48px;align-items:center}
+.lead{font-size:1.2rem;color:var(--dim);max-width:34em;margin-bottom:26px}
+.steps{list-style:none;padding:0;margin:0 0 30px;display:grid;gap:12px;counter-reset:s}
+.steps li{counter-increment:s;display:flex;gap:14px;align-items:baseline}
+.steps li::before{content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);
+  font-weight:700;font-size:.9rem;display:inline-flex;align-items:center;justify-content:center;transform:translateY(2px)}
+.video{position:relative;display:block;width:270px;aspect-ratio:9/16;border-radius:22px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.22)}
+.video img{width:100%;height:100%;object-fit:cover;display:block}
+.video .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:62px;height:62px;border-radius:50%;
+  background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;padding-left:5px}
+.video .cap{position:absolute;left:0;right:0;bottom:0;padding:26px 12px 12px;background:linear-gradient(transparent,rgba(0,0,0,.8));
+  color:#fff;font-size:.9rem;text-align:center}
+
+/* 2. add a photo */
+.drop{border:2.5px dashed var(--line);border-radius:22px;background:var(--card);padding:56px 24px;text-align:center;cursor:pointer;
+  transition:border-color .15s,background .15s}
+.drop:hover,.drop.over,body.dragging .drop{border-color:var(--accent)}
+.drop.over{background:color-mix(in srgb,var(--accent) 8%,var(--card))}
+.drop svg{width:54px;height:54px;color:var(--accent);margin-bottom:8px}
+.drop .t{font-size:1.3rem;font-weight:600;margin-bottom:4px}
+.row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center}
+.gap{margin-top:20px}
+
+/* 3. make it */
+.shot{display:block;max-width:100%;max-height:46vh;border-radius:var(--r);margin:0 auto 18px;box-shadow:0 8px 30px rgba(0,0,0,.16)}
+details{border:1px solid var(--line);border-radius:var(--r);background:var(--card);margin:0 0 12px}
+summary{cursor:pointer;padding:13px 18px;font-weight:600;list-style:none;display:flex;align-items:baseline;gap:14px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);
+  transform:rotate(45deg);flex:none;margin:0 4px 0 auto;align-self:center;transition:transform .15s}
+details[open] summary::after{transform:rotate(225deg)}
+summary span{font-weight:400;color:var(--dim);font-size:.92rem}
+.inside{padding:2px 18px 18px;text-align:left}
+label.f{display:block;font-weight:600;font-size:.95rem;margin:14px 0 6px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg label{padding:7px 20px;cursor:pointer;font-weight:600}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg input:checked+span{color:var(--accent)}
+.seg label:has(input:checked){background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.seg label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:-3px}
+select,input[type=text],textarea{font:inherit;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text)}
+textarea{resize:vertical;min-height:70px}
+.msg{border-radius:var(--r);padding:12px 16px;margin:0 0 16px;background:var(--warn-bg);color:var(--warn);border:1px solid currentColor;
+  text-align:left;overflow-wrap:anywhere}
+.msg:empty{display:none}
+
+/* 4. wait */
+.spin{width:64px;height:64px;border-radius:50%;border:7px solid var(--line);border-top-color:var(--accent);margin:0 auto 26px;
+  animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+.stage{font-size:1.15rem;font-weight:600;margin-bottom:2px}
+.thumb{width:84px;height:84px;object-fit:cover;border-radius:12px;display:block;margin:0 auto 22px;opacity:.9}
+.thumb:not([src]){display:none}
+
+/* 5. the hanger */
+.result{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:32px;align-items:start}
+.pic{background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden;position:relative}
+.pic img{display:block;width:100%;height:auto}
+.pic.busy::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--bg) 60%,transparent)}
+.get{display:grid;gap:10px;margin:18px 0 8px}
+.get .btn,.get button{width:100%}
+.slots{list-style:none;padding:0;margin:0;display:grid;gap:7px}
+.slots li{display:flex;align-items:center;gap:10px}
+.sw{width:22px;height:22px;border-radius:6px;border:1px solid rgba(128,128,128,.6);flex:none}
+code{font:.9em ui-monospace,Consolas,monospace;color:var(--dim)}
+.more{margin-top:28px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.picks{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.picks label{font-size:.85rem;color:var(--dim);display:grid;gap:4px;justify-items:center}
+.picks input{width:52px;height:40px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
+ol.print{margin:0;padding-left:1.3em;display:grid;gap:8px}
+.drawn{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.drawn img{height:190px;max-width:100%;border-radius:10px;border:1px solid var(--line);background:#fff}
+ul.rounds{margin:0;padding-left:1.2em;display:grid;gap:6px}
+footer{max-width:1120px;width:100%;margin:0 auto;padding:14px 24px 22px;color:var(--dim);font-size:.85rem;display:flex;gap:6px 18px;flex-wrap:wrap}
+footer a{color:inherit}
+
+@media (max-width:860px){
+  .splash{grid-template-columns:1fr;gap:28px}
+  .video{width:200px;margin:0 auto}
+  .result,.two{grid-template-columns:1fr}
+  .drop{padding:40px 18px}
+  main{padding:4px 18px 32px}
+  header{padding:14px 18px}
+}
+</style>
+<script>
+(function(){var n=navigator,p=/Android|iPhone|iPad|iPod/i.test(n.userAgent||"")||(/Mac/.test(n.platform||"")&&n.maxTouchPoints>1);
+if(p)document.documentElement.classList.add("phone");})();
+</script>
+</head>
+<body>
+<header>
+  <button class="brand" id="home" type="button">Shirt to hanger</button>
+  <nav><a id="nav-video" target="_blank" rel="noopener">Video</a><a id="nav-code" target="_blank" rel="noopener">How it works</a></nav>
+</header>
+
+<main>
+  <!-- 1. what the app does -->
+  <section class="screen on" id="splash">
+    <div class="splash">
+      <div>
+        <h1>Take a photo of your shirt. 3D print a matching hanger.</h1>
+        <p class="lead">This app generates a 3MF file for you to import into your 3D printer's slicer software to print.</p>
+        <ol class="steps">
+          <li>Add a photo of the shirt's fabric.</li>
+          <li>The app draws the pattern onto a folding coat hanger, in up to 4 colours.</li>
+          <li>Download the 3MF and print it. It prints flat, in one piece.</li>
+        </ol>
+        <button class="primary big" id="start" type="button">Make a hanger</button>
+      </div>
+      <a class="video" id="video" target="_blank" rel="noopener">
+        <img id="video-img" alt="Watch the video: 3D printing a coat hanger to match my entire closet">
+        <span class="play">&#9654;</span><span class="cap">See them printed: watch the video</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- 2. add a photo -->
+  <section class="screen" id="photo">
+    <div class="narrow center">
+      <h2>Add a photo of the shirt</h2>
+      <p class="dim">Fill the picture with the fabric, so the pattern is easy to see.</p>
+      <div class="msg" id="photo-msg" role="alert"></div>
+      <div class="drop" id="drop" role="button" tabindex="0" aria-label="Choose a photo of the shirt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+        <div class="t desk">Drop a photo here</div>
+        <div class="t phoneonly">Tap to add a photo</div>
+        <div class="dim desk">or click to choose one, or paste one with Ctrl+V</div>
+      </div>
+      <div class="row gap phoneonly">
+        <button type="button" id="take">Take a photo</button>
+        <button type="button" id="choose">Choose from photos</button>
+      </div>
+      <input type="file" id="pick" accept="image/*" hidden>
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+    </div>
+  </section>
+
+  <!-- 3. make it -->
+  <section class="screen" id="ready">
+    <div class="narrow center">
+      <div class="msg" id="ready-msg" role="alert"></div>
+      <img class="shot" id="shot" alt="Your photo of the shirt">
+      <details id="options">
+        <summary>Options <span>not needed</span></summary>
+        <div class="inside">
+          <label class="f">Filament colours, at most</label>
+          <div class="seg" id="colours">
+            <label><input type="radio" name="colours" value="2"><span>2</span></label>
+            <label><input type="radio" name="colours" value="3"><span>3</span></label>
+            <label><input type="radio" name="colours" value="4" checked><span>4</span></label>
+          </div>
+          <label class="f">Drawing rounds for animals and other figures</label>
+          <div class="seg" id="rounds">
+            <label><input type="radio" name="rounds" value="1"><span>1</span></label>
+            <label><input type="radio" name="rounds" value="2"><span>2</span></label>
+            <label><input type="radio" name="rounds" value="3" checked><span>3</span></label>
+            <label><input type="radio" name="rounds" value="4"><span>4</span></label>
+          </div>
+          <p class="dim small" style="margin:6px 0 0">The AI looks at its drawing and redraws it. More rounds take longer.</p>
+          <div id="own-ai" hidden>
+            <label class="f" for="provider">AI that reads the photo and draws</label>
+            <select id="provider"></select>
+            <label class="f" for="model">Model</label>
+            <input type="text" id="model" autocomplete="off">
+            <p class="dim small" style="margin:6px 0 0">Listed here: the providers with a key in your .env file.</p>
+          </div>
+        </div>
+      </details>
+      <div class="gap"><button class="primary big" id="make" type="button">Make my hanger</button></div>
+      <div><button class="link" id="other" type="button">Use another photo</button></div>
+    </div>
+  </section>
+
+  <!-- 4. wait -->
+  <section class="screen" id="wait">
+    <div class="narrow center">
+      <img class="thumb" id="wait-shot" alt="">
+      <div class="spin" aria-hidden="true"></div>
+      <h2 id="wait-title">Making your hanger</h2>
+      <div aria-live="polite"><div class="stage" id="stage">Sending the photo</div><div class="dim" id="clock"></div></div>
+      <p class="dim gap" id="wait-hint"></p>
+    </div>
+  </section>
+
+  <!-- 5. the hanger -->
+  <section class="screen" id="result">
+    <div class="result">
+      <div class="pic" id="pic"><img id="preview" alt="Your hanger: the front, and the back as seen from behind"></div>
+      <div>
+        <h2>Your hanger</h2>
+        <p class="dim" id="summary"></p>
+        <div class="msg" id="result-msg" role="alert"></div>
+        <div class="get" id="get">
+          <a class="btn primary big" id="download">Download the 3MF</a>
+          <button type="button" class="desk" id="bambu">Open in Bambu Studio</button>
+          <button type="button" class="desk" id="orca">Open in OrcaSlicer</button>
+        </div>
+        <p class="dim small desk" id="get-hint">The Open buttons start the slicer on this computer. Bambu Studio first asks whether to open a file from this site.</p>
+        <p class="dim small phoneonly">Phone apps such as Bambu Handy cannot slice a 3MF file. Download it, send it to your computer and open it in your slicer there.</p>
+        <h3 class="gap">Filament for each slot</h3>
+        <ul class="slots" id="slots"></ul>
+      </div>
+    </div>
+    <div class="more">
+      <details id="change">
+        <summary>Change it <span>redraw it, or see it in your filament colours</span></summary>
+        <div class="inside two">
+          <div>
+            <label class="f" for="note">Tell the AI what to change</label>
+            <textarea id="note" maxlength="500" placeholder="e.g. even stripes, thicker lines, navy base, pointier ears"></textarea>
+            <p class="dim small" id="no-redraw" hidden>This motif was traced from the photo, so it cannot be redrawn from a note. Make it again instead.</p>
+            <div class="msg gap" id="change-msg" role="alert"></div>
+            <button type="button" id="redraw" style="margin-top:10px">Redraw with this change</button>
+          </div>
+          <div>
+            <label class="f">Your filament colours</label>
+            <div class="picks" id="picks"></div>
+            <button type="button" id="recolour">Show it in these colours</button>
+            <p class="dim small" style="margin-top:10px">The 3MF holds no colours: the filament you load in each slot decides.</p>
+          </div>
+        </div>
+      </details>
+      <details id="howto">
+        <summary>How to print it <span>slicer settings</span></summary>
+        <div class="inside">
+          <ol class="print">
+            <li><b>Open the 3MF.</b> Bambu Studio and OrcaSlicer read which part goes in which slot. In another slicer, give each part its slot yourself.</li>
+            <li><b>Load the colours.</b> Slot 1 is the base. It needs a printer that can print several colours.</li>
+            <li><b>Slice it.</b> 0.2 mm layers, elephant foot compensation 0, no supports, thick bridges off.</li>
+            <li><b>Unfold it.</b> It prints folded in one piece. Open the shoulders first, then the wrists.</li>
+          </ol>
+        </div>
+      </details>
+      <details id="how">
+        <summary>How it was drawn <span id="how-source"></span></summary>
+        <div class="inside">
+          <ul class="rounds" id="rounds-list"></ul>
+          <div class="drawn" id="drawn"></div>
+        </div>
+      </details>
+      <div class="center gap"><button type="button" id="again">Make another hanger</button></div>
+    </div>
+  </section>
+</main>
+
+<footer id="foot"></footer>
+
+<script>
+const CONF = /*CONFIG*/{};
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+let photo = null, photoUrl = null, job = null, result = null, shown = null, timer = null, back = 'ready';      // shown: the job of the hanger on screen
+
+function show(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === name));
+  window.scrollTo(0, 0);
+}
+function say(id, text) { $(id).textContent = text || ''; }
+function clock(s) { return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s'; }
+
+// ---------- links and text that depend on the server ----------
+$('nav-video').href = $('video').href = CONF.video || '#';
+$('nav-code').href = CONF.repo || '#';
+$('video-img').src = CONF.thumb || '';
+$('wait-hint').textContent = (CONF.hosted
+  ? 'On this free server, stripes and checks take a few minutes. Animals and other figures are drawn by an AI and can take 10 to 15 minutes. '
+  : 'Stripes and checks take under a minute. Animals and other figures are drawn by an AI and take several minutes. ')
+  + 'Keep this page open. If you reload it, it comes back to your hanger.';
+(function foot() {
+  const f = $('foot');
+  if (CONF.perVisitor) f.append(el('span', {}, 'Free: ' + CONF.perVisitor + ' hangers per person per day'));
+  if (CONF.hosted) f.append(el('a', {href: CONF.repo + '#use-your-own-ai-key-and-model', target: '_blank', rel: 'noopener'},
+                               'Use your own AI key and model: run it on your computer'));
+  if (CONF.version) f.append(el('span', {}, 'Version ' + CONF.version));
+})();
+(function ownAi() {
+  const list = CONF.providers || [];
+  if (CONF.hosted || !list.length) return;
+  $('own-ai').hidden = false;
+  const sel = $('provider');
+  sel.append(el('option', {value: ''}, 'Free Google Gemini (default)'), ...list.map(p => el('option', {value: p.id}, p.label)));
+  const hint = () => { const p = list.find(x => x.id === sel.value);
+    $('model').placeholder = !p ? 'the default models' : p.model ? 'leave empty for ' + p.model : 'required: the model name as OpenRouter lists it'; };
+  sel.onchange = hint; hint();
+})();
+
+// ---------- 2. the photo: drop, choose, take or paste ----------
+async function shrink(file) {
+  // phones take 12-megapixel photos; the AI needs far less, and a small upload is quick
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) return null;
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = el('canvas', {width: Math.round(img.width * k), height: Math.round(img.height * k)});
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return await new Promise(done => c.toBlob(done, 'image/jpeg', 0.9));
+}
+async function setPhoto(file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type || '')) { say('photo-msg', 'That file is not a picture. Use a photo of the shirt.'); show('photo'); return; }
+  const small = await shrink(file);
+  if (!small && !/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    say('photo-msg', 'This browser cannot read that picture. Save it as a JPEG or PNG and try again.'); show('photo'); return; }
+  photo = small || file;
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(photo);
+  $('shot').src = photoUrl; $('wait-shot').src = photoUrl;
+  say('photo-msg', ''); say('ready-msg', '');
+  show('ready');
+  $('make').focus();
+}
+$('start').onclick = () => show('photo');
+$('home').onclick = () => { if (!timer) show(result ? 'result' : 'splash'); };
+$('drop').onclick = $('choose').onclick = () => $('pick').click();
+$('drop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('pick').click(); } };
+$('take').onclick = () => $('cam').click();
+$('pick').onchange = $('cam').onchange = e => { setPhoto(e.target.files[0]); e.target.value = ''; };
+$('other').onclick = () => show('photo');
+const canDrop = () => ['splash', 'photo', 'ready'].some(s => $(s).classList.contains('on'));
+let depth = 0;
+addEventListener('dragenter', e => { if (canDrop()) { e.preventDefault(); if (++depth === 1) { document.body.classList.add('dragging'); $('drop').classList.add('over'); show('photo'); } } });
+addEventListener('dragover', e => { if (canDrop()) e.preventDefault(); });
+addEventListener('dragleave', () => { if (depth && --depth === 0) { document.body.classList.remove('dragging'); $('drop').classList.remove('over'); } });
+addEventListener('drop', e => { e.preventDefault(); depth = 0; document.body.classList.remove('dragging'); $('drop').classList.remove('over');
+  if (canDrop()) setPhoto([...(e.dataTransfer.files || [])].find(f => /^image\//.test(f.type)) || e.dataTransfer.files[0]); });
+addEventListener('paste', e => { if (!canDrop()) return;
+  const f = [...(e.clipboardData.files || [])].find(f => /^image\//.test(f.type)); if (f) { e.preventDefault(); setPhoto(f); } });
+
+// ---------- 3 and 4. make it, and wait ----------
+async function ask(url, options) {
+  const r = await fetch(url, options);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || data.detail && 'The server refused the request.' || 'The server did not answer (' + r.status + ').'), {refused: true});
+  return data;
+}
+const picked = name => (document.querySelector('input[name=' + name + ']:checked') || {}).value;
+function waiting(title, from) {
+  back = from; say('wait-title', title); say('stage', 'Sending to the server'); say('clock', '');
+  show('wait');
+}
+function fail(text) {
+  stop();
+  const keep = back === 'result' && result;                    // a change that failed: the earlier hanger is still there
+  job = keep ? shown : null; history.replaceState(null, '', keep ? '#' + shown : location.pathname);
+  if (keep) { say('change-msg', text); $('change').open = true; show('result'); }
+  else if (photo) { say('ready-msg', text); show('ready'); }
+  else { say('photo-msg', text); show('photo'); }
+}
+function stop() { clearTimeout(timer); timer = null; }
+function follow(id) {
+  job = id; history.replaceState(null, '', '#' + id);
+  let misses = 0;
+  const tick = async () => {
+    let s;
+    try { s = await ask('/api/job/' + encodeURIComponent(id)); misses = 0; }
+    catch (e) {
+      if (e.refused) return fail(e.message);
+      if (++misses > 2) say('stage', 'Reconnecting to the server');       // a dropped connection: the run goes on, keep asking
+      timer = setTimeout(tick, 2000); return;
+    }
+    if (s.status === 'done') { stop(); return showResult(s.result); }
+    if (s.status === 'failed') return fail(s.error);
+    say('stage', s.status === 'waiting' && s.ahead ? 'Waiting: ' + s.ahead + (s.ahead === 1 ? ' hanger' : ' hangers') + ' ahead of yours' : s.stage);
+    say('clock', clock(s.secs));
+    timer = setTimeout(tick, 1000);
+  };
+  timer = setTimeout(tick, 300);
+}
+$('make').onclick = async () => {
+  if (!photo) return show('photo');
+  const form = new FormData();
+  form.append('photo', photo, 'shirt.' + ((photo.type || '').split('/')[1] || 'jpg').replace('jpeg', 'jpg'));
+  form.append('colours', picked('colours') || 4); form.append('rounds', picked('rounds') || 3);
+  form.append('provider', $('provider').value || ''); form.append('model', $('model').value || '');
+  waiting('Making your hanger', 'ready');
+  try { follow((await ask('/api/make', {method: 'POST', body: form})).job); }
+  catch (e) { fail(e.refused ? e.message : 'Could not reach the server. Check your connection and try again.'); }
+};
+
+// ---------- 5. the hanger ----------
+function slots(palette) {
+  $('slots').replaceChildren(...palette.map((c, i) => el('li', {},
+    el('span', {className: 'sw', style: 'background:' + c}), 'Slot ' + (i + 1) + (i ? '' : ' (base)'), el('code', {}, c))));
+}
+function showResult(r) {
+  result = r; shown = job;
+  $('preview').src = r.preview;
+  say('summary', [r.summary, r.kind === 'motif' ? 'Drawn as a repeated motif.' : ''].filter(Boolean).join(' '));
+  say('result-msg', r.notes.join(' ')); say('change-msg', '');
+  $('get').hidden = $('get-hint').hidden = !r.file;
+  if (r.file) { $('download').href = r.file; $('download').setAttribute('download', r.filename); }
+  slots(r.palette);
+  $('picks').replaceChildren(...r.palette.map((c, i) => el('label', {}, el('input', {type: 'color', value: c}), 'Slot ' + (i + 1))));
+  $('note').value = ''; $('note').disabled = $('redraw').disabled = !r.can_redraw; $('no-redraw').hidden = r.can_redraw;
+  say('how-source', r.source || '');
+  $('rounds-list').replaceChildren(...r.rounds.map(x => el('li', {}, 'Round ' + x.round + ': ' + x.text + ' ',
+    el('span', {className: 'dim'}, '(too thin: ' + x.thin + '%, ' + x.placed + ' on the hanger)'))));
+  $('drawn').replaceChildren(...r.drawings.concat(r.tile ? [r.tile] : []).map(u => el('img', {src: u, alt: 'The drawing as it would print', loading: 'lazy'})));
+  $('change').open = $('how').open = false; $('howto').open = false;
+  show('result');
+}
+function openIn(slicer) {
+  // the slicer on this computer downloads the 3MF from the link it is given (formats from the slicers' source, 2026-11-30):
+  // Bambu Studio bambustudio://open?file=<link> (bambustudioopen://<link> on macOS), OrcaSlicer orcaslicer://open?file=<link>
+  if (!result || !result.file) return;
+  const link = encodeURIComponent(new URL(result.file, location.href).href);
+  const mac = /Mac/.test(navigator.platform || navigator.userAgent || '');
+  location.href = slicer === 'orca' ? 'orcaslicer://open?file=' + link
+    : (mac ? 'bambustudioopen://' : 'bambustudio://open?file=') + link + encodeURIComponent('&name=' + result.filename);
+}
+$('bambu').onclick = () => openIn('bambu');
+$('orca').onclick = () => openIn('orca');
+$('redraw').onclick = async () => {
+  const note = $('note').value.trim();
+  if (!note) return say('change-msg', 'Write what to change, for example "even stripes", "navy base" or "pointier ears".');
+  waiting('Redrawing your hanger', 'result');
+  try { follow((await ask('/api/redraw', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job: shown, note})})).job); }
+  catch (e) { fail(e.refused ? e.message : 'Could not reach the server. Check your connection and try again.'); }
+};
+$('recolour').onclick = async () => {
+  const colours = [...$('picks').querySelectorAll('input')].map(i => i.value);
+  $('recolour').disabled = true; $('pic').classList.add('busy'); say('change-msg', '');
+  try {
+    const r = await ask('/api/job/' + encodeURIComponent(shown) + '/recolour', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({colours})});
+    $('preview').src = r.preview; slots(r.palette); window.scrollTo({top: 0, behavior: 'smooth'});
+  } catch (e) { say('change-msg', e.refused ? e.message : 'Could not reach the server. Try again.'); }
+  $('recolour').disabled = false; $('pic').classList.remove('busy');
+};
+$('again').onclick = () => show('photo');
+
+// a reload, or a link kept from an earlier run, comes back to that hanger while the server still has it
+if (location.hash.length > 8) { waiting('Fetching your hanger', 'photo'); follow(location.hash.slice(1)); }
+</script>
+</body>
+</html>

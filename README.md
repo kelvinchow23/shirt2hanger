@@ -41,7 +41,8 @@ installs the right Python (3.12) and the libraries for you, so there is nothing 
    Optional, for the fallback motif drawings (used when the drawing AI fails): a free Cloudflare Workers AI account
    (`CF_ACCOUNT_ID`, `CF_API_TOKEN`) or a Hugging Face "Read" token (`HF_TOKEN`). `.env.example` says where to get them.
 5. Check the key: `uv run tools/check_gemini.py` (the first `uv run` takes a minute: it downloads Python and the libraries).
-6. Start the app: `uv run app.py`, then open http://localhost:7860
+6. Start the app: `uv run app.py`, then open http://localhost:7860. The page takes you through it one step at a time:
+   add a photo, make the hanger, wait, get the 3MF.
 
 Or run photos without the app: `uv run tools/run_photo.py shirt1.jpg shirt2.jpg`. Results go to `out/<photo name>/`.
 Run the tests with `uv run pytest`. The tests run on Windows, macOS and Linux on every push.
@@ -69,7 +70,7 @@ your `.env` file, stays on your machine, and is sent only to the provider it bel
 | OpenRouter | `OPENROUTER_API_KEY` | none: type the model name, any of the hundreds it lists |
 | Ollama (on your computer) | no key | `qwen3-vl:8b` (open weights, free, nothing leaves your machine) |
 
-Add the key to `.env`, restart the app, and pick the provider under **Options**; type a model name there to use a
+Add the key to `.env`, restart the app, and pick the provider under **Options** (shown once you have added a photo); type a model name there to use a
 different one. Or set `AI_PROVIDER=openai` (and optionally `AI_MODEL=...`) in `.env` to use it for every run, including
 `tools/run_photo.py`. The chosen model reads the photo and draws the pattern, so it must accept images.
 

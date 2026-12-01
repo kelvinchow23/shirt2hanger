@@ -5,7 +5,6 @@ description = "Photo of a shirt in, print-in-place folding coat hanger 3MF out, 
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "gradio==6.32.0",
     "gradio_client==2.7.2",
     "requests==2.34.2",
     "python-dotenv==1.2.4",
@@ -20,10 +19,16 @@ dependencies = [
     "svgelements==1.9.6",
     "opencv-python-headless==5.1.0.95",
     "anthropic==2.14.0",
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "python-multipart==0.0.34",
 ]
 
 [dependency-groups]
-dev = ["pytest==9.2.0"]
+dev = [
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+]
 
 [tool.uv]
 package = false          # an app, not a library: uv installs the dependencies only

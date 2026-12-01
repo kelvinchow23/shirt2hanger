@@ -24,8 +24,8 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install uv && uv export --frozen --no-dev --no-hashes -o requirements.txt && pip install -r requirements.txt
       - name: Start the app on a host port and check it answers
-        env: { PORT: "10000", RENDER: "true", GRADIO_ANALYTICS_ENABLED: "False" }
+        env: { PORT: "10000", RENDER: "true" }
         run: |
           python app.py &
-          for i in $(seq 1 30); do sleep 2; curl -sf http://127.0.0.1:10000/ > /dev/null && echo "up after $((i*2)) s" && exit 0; done
+          for i in $(seq 1 30); do sleep 2; curl -sf http://127.0.0.1:10000/ | grep -q "Shirt to hanger" && echo "up after $((i*2)) s" && exit 0; done
           echo "the app did not answer"; exit 1

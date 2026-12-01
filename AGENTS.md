@@ -35,8 +35,9 @@ push to `main` (`render.yaml`, SETUP.md). Hugging Face Gradio Spaces need a PRO 
 | `patterns.py` | Tile -> inlay artwork per part and face. Continuous: one sheet per face, clipped to every part. Motif: whole motifs only (a traced drawing is one motif), the shirt's lattice first, then a fill pass at the shirt's spacing, placed in mirrored pairs so both arms match. |
 | `core.py` | Hanger geometry, open <-> print pose maps, pocket cutting (manifold3d), STLs, 3MF with filament slots (`Metadata/model_settings.config`), build checks. |
 | `render.py` | Preview PNG (front, and the back as seen from behind) and the tile PNG. |
-| `pipeline.py` | Photo -> 3MF, shared by `app.py` (Gradio) and `tools/run_photo.py`. Saves every run in `out/<name>/`. |
+| `pipeline.py` | Photo -> 3MF, shared by `app.py` (the web app) and `tools/run_photo.py`. Saves every run in `out/<name>/`. |
 | change box | After a result, a short instruction redraws it: motifs through the coach, continuous tiles through `vision.revise_tile` (the AI gets the photo, its earlier tile and the instruction; the owner's wish comes before matching the photo). Nothing is hard-wired: by default the tile follows the photo. `pipeline.recolour` shows the same hanger in picked colours from the saved layout (`layout.pkl`), with no AI call and no new file, because the 3MF holds slots, not colours. |
+| `app.py` + `web/index.html` | The web app, without Gradio (owner's decision, 2026-12-01: the page must flow, one thing at a time). `app.py` is a small FastAPI server: `POST /api/make` queues a run (one at a time on a worker thread), the page asks `GET /api/job/<id>` every second, `/files/<id>/<name>` hands out that run's PNGs and 3MF only. `web/index.html` is one hand-written page (no build step, no libraries) with five screens: what it does, add a photo, make it (options collapsed), wait, the hanger. The job id is in the page address, so a reload comes back to the hanger. |
 | `tools/check_gemini.py` | Confirms the key works and lists the Flash-Lite models it can call. |
 | `tools/pipeline_image.py` | Builds `docs/pipeline.png` for the README (shirt photo -> the preview stacked on the printed hanger; `--steps` gives all four steps in a row) from pictures in `docs/pipeline/` (git-ignored). |
 | `tools/deploy_space.py` | Uploads the git-tracked files to a Hugging Face Space (`HF_WRITE_TOKEN` in `.env`). Unused while the app is on Render. |
@@ -81,7 +82,7 @@ zebra_shirt, herringbone, ditsy_floral. Possible seeds for a motif library later
 
 ## Status and next steps
 - Done: SVG tiles for continuous prints, drawn-and-traced motifs, tile checks, per-face layout, motif placement,
-  build checks, Gradio app, command-line runner, tests with faked AI and drawing answers.
+  build checks, web app (FastAPI + one hand-written page), command-line runner, tests with faked AI and drawing answers.
 - Tested 2026-11-27 on 4 shirts (zebra, raccoon, windowpane, plaid): Flash-Lite's own SVG drawings of animals are
   unusable, so motifs go through FLUX. Windowpane is close to the hand-made design after prompt fixes (scale for the
   hanger, judge dye colours not shadows); plaid has the right colours but is blockier than the real sett.

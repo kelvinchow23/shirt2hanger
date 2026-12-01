@@ -174,13 +174,13 @@ def test_pipeline_coach_keeps_keys_out_of_files(monkeypatch, tmp_path):
 
 def test_daily_limits(monkeypatch):
     """one visitor gets PER_VISITOR runs a day, everyone together PER_DAY, counted by the first forwarded address"""
-    import types, app, gradio as gr
+    import types, app
     monkeypatch.setattr(app, '_COUNTS', {}); monkeypatch.setattr(app, 'PER_VISITOR', 2); monkeypatch.setattr(app, 'PER_DAY', 3)
     req = lambda ip: types.SimpleNamespace(headers={'x-forwarded-for': ip + ', 10.0.0.1'}, client=types.SimpleNamespace(host='10.0.0.1'))
     app._take_run(req('1.1.1.1')); app._take_run(req('1.1.1.1'))
-    with pytest.raises(gr.Error): app._take_run(req('1.1.1.1'))
+    with pytest.raises(app.Refused): app._take_run(req('1.1.1.1'))
     app._take_run(req('2.2.2.2'))
-    with pytest.raises(gr.Error): app._take_run(req('3.3.3.3'))
+    with pytest.raises(app.Refused): app._take_run(req('3.3.3.3'))
 
 
 def test_coach_switches_model_when_gemini_is_busy(monkeypatch):
@@ -230,7 +230,7 @@ def test_openai_style_provider(monkeypatch):
 
 def test_provider_keys_come_from_the_environment(monkeypatch):
     """keys are read from .env variables, never from the page; a public server ignores a provider choice"""
-    import app, coach, gradio as gr
+    import app, coach
     for kind, (label, default, base, env) in coach.PROVIDERS.items():
         if env: monkeypatch.delenv(env, raising=False)
     assert coach.available() == ['ollama']
@@ -241,7 +241,7 @@ def test_provider_keys_come_from_the_environment(monkeypatch):
     assert coach.provider('openrouter', model='meta/some-model').name == 'OpenRouter (any model) meta/some-model'
     monkeypatch.setattr(app, 'HOSTED', False)
     assert app._cfg('openrouter', ' meta/some-model ', 3, '') == {'provider': 'openrouter', 'model': 'meta/some-model', 'rounds': 3, 'note': None}
-    with pytest.raises(gr.Error, match='OPENAI_API_KEY'): app._admit(app._cfg('openai', '', 3, ''), None)
+    with pytest.raises(app.Refused, match='OPENAI_API_KEY'): app._admit(app._cfg('openai', '', 3, ''), None)
     monkeypatch.setattr(app, 'HOSTED', True)
     assert app._cfg('openrouter', 'meta/some-model', 3, '')['provider'] is None
 
@@ -277,11 +277,53 @@ def test_change_a_tile_from_a_note_and_show_it_in_my_colours(monkeypatch, tmp_pa
     assert len(asked) == 1 and len(asked[0]) == 3, 'one request: the photo, the earlier answer, the change'
     assert json.loads(asked[0][1]['parts'][0]['text'])['svg'] == PLAID['svg'] and 'even stripes' in asked[0][2]['parts'][0]['text']
     assert res['spec']['tile_used_mm'] == [40.0, 40.0] and res['spec']['svg'] == even['svg']
-    shown = app._show(res)
-    assert len(shown) == 12 and shown[5]['svg'] == even['svg'] and shown[5]['spec']['tile_mm'] == [40, 40]
+    shown, keep = app._show(res, 'job1')
+    assert keep['svg'] == even['svg'] and keep['spec']['tile_mm'] == [40, 40], 'kept on the server for the next change'
+    assert shown['can_redraw'] and shown['file'] == '/files/job1/' + os.path.basename(res['file']) and shown['file'].endswith('.3mf')
+    assert 'svg' not in json.dumps(shown) and str(tmp_path) not in json.dumps(shown), 'the page gets addresses, not server paths'
     before = open(res['file'], 'rb').read()
     path, pal = pipeline.recolour(res['outdir'], ['#000000', 'rgb(255, 255, 255)'])
     assert os.path.exists(path) and path != res['preview'] and pal == ['#000000', '#ffffff'] + res['spec']['palette'][2:]
     assert open(res['file'], 'rb').read() == before, 'the 3MF is untouched: it holds no colours'
-    picture, info = app.recolour('#000000', '#ffffff', None, None, shown[5])
-    assert os.path.exists(picture) and '#000000' in info and '#ffffff' in info
+    monkeypatch.setitem(app.JOBS, 'job1', {'keep': keep, 'outdir': res['outdir']})
+    again = app.recolour('job1', ['#000000', '#ffffff'])
+    assert again['palette'][:2] == ['#000000', '#ffffff'] and again['preview'].startswith('/files/job1/preview_')
+    with pytest.raises(app.Refused): app.recolour('nobody', ['#000000'])
+
+
+def test_the_page_makes_a_hanger_through_the_server(monkeypatch, tmp_path):
+    """what the page does: send a photo, ask how far the run is until it is done, fetch the picture and the 3MF
+    (and nothing else of the run), ask for a change"""
+    import time, app
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(vision, '_post', lambda contents: json.dumps(PLAID)); monkeypatch.setattr(vision, 'has_key', lambda: True)
+    monkeypatch.setattr(pipeline, 'OUT', str(tmp_path)); monkeypatch.setattr(app, 'HOSTED', True)
+    monkeypatch.setattr(app, '_COUNTS', {}); monkeypatch.setattr(app, 'PER_VISITOR', 2); monkeypatch.setattr(app, 'PER_DAY', 0)
+    web = TestClient(app.app)
+    page = web.get('/').text
+    assert 'Take a photo of your shirt' in page and '"hosted": true' in page and '"providers": []' in page and 'gradio' not in page.lower()
+    assert web.post('/api/make', files={'photo': ('notes.txt', b'hello', 'text/plain')}).status_code == 400
+    sent = web.post('/api/make', files={'photo': ('shirt.jpg', _photo(), 'image/jpeg')}, data={'colours': '4', 'provider': 'openai'})
+    assert sent.status_code == 200, sent.text
+    job = sent.json()['job']
+    for _ in range(600):
+        state = web.get('/api/job/' + job).json()
+        if state['status'] in ('done', 'failed'): break
+        time.sleep(0.2)
+    assert state['status'] == 'done', state
+    r = state['result']
+    assert r['ok'] and r['file'].endswith('.3mf') and len(r['palette']) == 4 and r['can_redraw']
+    got = web.get(r['file'])
+    assert got.status_code == 200 and got.content[:2] == b'PK' and 'attachment' in got.headers['content-disposition']
+    assert web.get(r['preview']).headers['content-type'] == 'image/png'
+    for name in ('photo.jpg', 'spec.json', 'layout.pkl', '..%2Fapp.py'):
+        assert web.get('/files/%s/%s' % (job, name)).status_code == 404, name
+    assert web.get('/files/nobody/preview.png').status_code == 404 and web.get('/api/job/nobody').status_code == 400
+    assert web.post('/api/job/%s/recolour' % job, json={'colours': ['#000000']}).json()['palette'][0] == '#000000'
+    assert 'what to change' in web.post('/api/redraw', json={'job': job, 'note': ' '}).json()['error']
+    changed = web.post('/api/redraw', json={'job': job, 'note': 'even stripes'})
+    assert changed.status_code == 200 and changed.json()['job'] != job
+    assert 'limit per person' in web.post('/api/redraw', json={'job': job, 'note': 'navy base'}).json()['error'], 'a change counts as a run'
+    for _ in range(600):                                         # let the change finish before the folder is removed
+        if web.get('/api/job/' + changed.json()['job']).json()['status'] in ('done', 'failed'): break
+        time.sleep(0.2)
