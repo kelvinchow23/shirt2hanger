@@ -327,3 +327,27 @@ def test_the_page_makes_a_hanger_through_the_server(monkeypatch, tmp_path):
     for _ in range(600):                                         # let the change finish before the folder is removed
         if web.get('/api/job/' + changed.json()['job']).json()['status'] in ('done', 'failed'): break
         time.sleep(0.2)
+
+
+def test_thin_slivers_are_removed_not_refused(tmp_path):
+    """a curvy motif with hairlines and needle tips (an AI-drawn dragon): the build removes what is too thin to print
+    and passes its checks, instead of refusing the hanger for a few mm2 of slivers"""
+    import math, random
+    from shapely.geometry import LineString, Point
+    random.seed(3)
+    shapes = []
+    for _ in range(9):
+        x, y, a = random.uniform(3, 21), random.uniform(3, 21), random.uniform(0, 6.28)
+        pts = []
+        for i in range(14):
+            a += random.uniform(-0.7, 0.7); x += 1.3*math.cos(a); y += 1.3*math.sin(a); pts.append((x, y))
+        shapes.append(LineString(pts).buffer(random.uniform(0.3, 0.8)))            # strokes 0.6-1.6 mm wide
+    shapes += [Point(random.uniform(4, 20), random.uniform(4, 20)).buffer(random.uniform(0.5, 2.5)) for _ in range(4)]
+    art = unary_union(shapes)                                                      # deliberately not cleaned first
+    B, F = pipeline.geometry()
+    lay, notes = patterns.layout({'#000000': art}, 26, 26, 'motif', F, single=True)
+    assert notes['motifs_placed'] >= 4
+    before = sum(g.difference(core.opening(g, core.THIN_R)).area for sides in lay.values() for cols in sides.values() for g in cols.values())
+    assert before > core.LIMITS['thin_mm2'], 'the art going in has more thin area than the check allows'
+    rep = core.build('t', lay, ['base', '#000000'], B, str(tmp_path))
+    assert rep['checks']['ok'] and rep['checks']['thin_mm2'] < 0.5, rep['checks']

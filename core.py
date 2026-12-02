@@ -73,6 +73,10 @@ def write_3mf(path, name, parts):
 THIN_R = 0.45                     # features narrower than 2 * THIN_R count as too thin to print
 LIMITS = {'outside_mm3': 1.0, 'overlap_mm3': 1.0, 'thin_mm2': 2.0}
 def opening(g, r): return g.buffer(-r, cap_style=2, join_style=2).buffer(r, cap_style=2, join_style=2)
+def printable(g, r=THIN_R, amin=0.3):
+    """g without anything narrower than 2r, and without specks under amin mm2; never grows the shape"""
+    o = g.buffer(-r).buffer(r).intersection(g)
+    return unary_union([q for q in (o.geoms if hasattr(o, 'geoms') else [o]) if q.geom_type == 'Polygon' and q.area > amin])
 def build(design, layers, colours, B, outdir):
     """layers[part][side][colour] = 2D geometry in PRINT pose. Pockets the base, writes STLs + one 3MF.
     Returns {'parts': volumes per part and colour, 'checks': {...}}. checks['ok'] is False when colour
@@ -83,8 +87,13 @@ def build(design, layers, colours, B, outdir):
         cm = {}
         for side, (z0, z1) in (('top', (THK - INL, THK)), ('bot', (0.0, INL))):
             for c, g in layers[p][side].items():
-                g = g.simplify(0.02, preserve_topology=True).buffer(0)
-                chk['inlay_mm2'] += g.area; chk['thin_mm2'] += max(0.0, g.difference(opening(g, THIN_R)).area)
+                # the last word on thin parts: whatever the earlier steps let through (needle tips, slivers left by
+                # clipping or by turning the art into print pose) is removed here, so a hanger is not refused for it.
+                # Round corners (a nozzle rounds them anyway) make this exact: what is left has no part narrower than
+                # 2 * THIN_R. The check uses a slightly smaller radius, so only something this cannot fix fails it.
+                g = printable(g.simplify(0.02, preserve_topology=True).buffer(0), THIN_R)
+                if g.is_empty: continue
+                chk['inlay_mm2'] += g.area; chk['thin_mm2'] += max(0.0, g.difference(g.buffer(-(THIN_R - 0.05)).buffer(THIN_R - 0.05)).area)
                 m = prism(g, z0, z1)
                 if m is not None: cm.setdefault(c, []).append(m)
         cm = {c: trimesh.util.concatenate(v) for c, v in cm.items()}
